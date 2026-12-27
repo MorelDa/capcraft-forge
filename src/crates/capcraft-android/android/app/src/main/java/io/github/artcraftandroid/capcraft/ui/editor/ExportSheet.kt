@@ -104,6 +104,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                 ) {
                     val label = when {
                         vm.exportGif -> "GIF"
+                        vm.exportAlpha && !vm.exportPhoto -> "MOV alpha"
                         else -> resolutionLabel(exportResolutionOf(vm))
                     }
                     Text(label, style = Type.BodyStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
@@ -156,23 +157,35 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
             SettingSlider("Frame rate", if (vm.exportFps >= 50) "Very smooth motion" else "Steady, everyday motion", FRAME_RATES.map { "$it" }, f.toFloat()) {
                 vm.exportFps = FRAME_RATES[it.roundToInt().coerceIn(0, FRAME_RATES.size - 1)]
             }
-            val dims = exportSize(t.width, t.height, res.toUInt())
-            val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
-            val mbps = vm.exportMbps ?: suggested
-            SettingSlider("Bitrate (Mbps)", "Suggested for this video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
-                val chosen = positionToMbps(it)
-                // the suggestion is sticky, so it can be found again
-                vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
+            SwitchRow("Transparent background (alpha)", "ProRes 4444 .mov for overlays and After Effects", vm.exportAlpha) {
+                vm.exportAlpha = !vm.exportAlpha
             }
-            if (t.hdr) SwitchRow("HDR", "Keeps the video's HDR, in H.265", vm.exportHdr) { vm.exportHdr = !vm.exportHdr }
-            Divider()
-            val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
-            val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
-            Text(
-                "Estimated file size: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
-                style = Type.Small.copy(fontSize = 13.sp),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+            val dims = exportSize(t.width, t.height, res.toUInt())
+            if (vm.exportAlpha) {
+                Divider()
+                Text(
+                    "ProRes 4444 in .mov keeps transparency. Clear areas stay transparent; bitrate and HDR do not apply.",
+                    style = Type.Small.copy(fontSize = 13.sp, textAlign = TextAlign.Center),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 24.dp),
+                )
+            } else {
+                val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
+                val mbps = vm.exportMbps ?: suggested
+                SettingSlider("Bitrate (Mbps)", "Suggested for this video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
+                    val chosen = positionToMbps(it)
+                    // the suggestion is sticky, so it can be found again
+                    vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
+                }
+                if (t.hdr) SwitchRow("HDR", "Keeps the video's HDR, in H.265", vm.exportHdr) { vm.exportHdr = !vm.exportHdr }
+                Divider()
+                val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
+                val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
+                Text(
+                    "Estimated file size: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
+                    style = Type.Small.copy(fontSize = 13.sp),
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
         }
     }
 }

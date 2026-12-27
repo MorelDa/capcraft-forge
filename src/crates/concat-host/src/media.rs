@@ -1065,6 +1065,7 @@ mod tests {
                 signal: Signal::Sdr,
                 deep: false,
                 keyframes: std::sync::Arc::from([]),
+                alpha: false,
             }),
             audio: None,
             audio_streams: Vec::new(),

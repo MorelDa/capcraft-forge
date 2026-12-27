@@ -226,6 +226,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 photoScreen = withContext(Threads.commands) { s.collage() } == null
                 exportPhoto = true
                 exportGif = false
+                exportAlpha = false
             }
             when {
                 then?.startsWith("tpl:") == true -> startBuiltin(then.removePrefix("tpl:"))
@@ -274,6 +275,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     markPhoto()
                     exportPhoto = true
                     exportGif = false
+                    exportAlpha = false
                 }
                 collageScreen = true
             }.onFailure { fail(it) }
@@ -407,6 +409,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         photoScreen = true
         exportPhoto = true
         exportGif = false
+        exportAlpha = false
         mainClipAtPlayhead()?.let { c ->
             val w = c.mediaWidth.toInt()
             val h = c.mediaHeight.toInt()
@@ -614,6 +617,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 photoTab = true
                 exportPhoto = true
                 exportGif = false
+                exportAlpha = false
                 message = "Stop on the frame you want, then Export"
             }
             "record" -> panel = Panel.Voiceover
@@ -835,6 +839,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var exportPhoto by mutableStateOf(false)
     /** An HDR timeline's HDR kept in the export. */
     var exportHdr by mutableStateOf(true)
+    /** The export keeps transparency: ProRes 4444 in a .mov on a clear canvas. */
+    var exportAlpha by mutableStateOf(false)
     /** A photo is saved with the video round it behind it, as a live photo. */
     var exportLive by mutableStateOf(false)
     /** The export sheet offers Photo: in a photo project or one opened to capture a frame, as the reference's video projects offer only video and GIF. */

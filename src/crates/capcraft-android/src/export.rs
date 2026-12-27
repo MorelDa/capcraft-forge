@@ -42,6 +42,9 @@ pub struct ExportSettings {
     /// The timeline's HDR kept, in ten-bit H.265; a timeline that is not HDR
     /// is written as it is.
     pub hdr: bool,
+    /// Keep transparency: write ProRes 4444 in a `.mov` on a clear canvas.
+    /// Takes the place of HDR and bitrate control, which do not apply.
+    pub alpha: bool,
     /// The file to write.
     pub output: String,
 }
@@ -143,20 +146,28 @@ impl MobileSession {
             } else {
                 suggested_bitrate_kbps(width, height, settings.fps)
             };
-            let hdr = settings.hdr && session.video().color_space.is_hdr();
+            let alpha = settings.alpha;
+            let hdr = !alpha && settings.hdr && session.video().color_space.is_hdr();
             let spec = ExportSpec {
                 output: settings.output.clone(),
                 crf: 20,
                 preset: "veryfast".to_owned(),
-                codec: if settings.hevc || hdr {
+                codec: if alpha {
+                    VideoCodec::ProRes4444
+                } else if settings.hevc || hdr {
                     VideoCodec::Hevc
                 } else {
                     VideoCodec::H264
                 },
                 ten_bit: hdr,
-                // the target to hold; the phone's encoder holds it in VBR
-                rate_mode: RateMode::Cbr,
-                bitrate_kbps: bitrate,
+                // the target to hold; the phone's encoder holds it in VBR.
+                // ProRes is steered by neither.
+                rate_mode: if alpha {
+                    RateMode::Vbr
+                } else {
+                    RateMode::Cbr
+                },
+                bitrate_kbps: if alpha { 0 } else { bitrate },
                 color_range: Default::default(),
                 hdr,
             };
@@ -181,6 +192,12 @@ impl MobileSession {
             request.height = height;
             request.rate_num = i64::from(settings.fps.max(1));
             request.rate_den = 1;
+            if alpha {
+                // A clear canvas: whatever the timeline leaves uncovered keeps
+                // its alpha instead of being laid over black. The renderer
+                // keeps it for ProRes 4444 and blends the layers over it.
+                request.canvas = [0, 0, 0, 0];
+            }
             Ok(request)
         })
     }

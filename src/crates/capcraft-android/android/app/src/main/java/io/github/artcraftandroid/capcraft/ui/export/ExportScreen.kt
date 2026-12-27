@@ -154,7 +154,9 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
         val size = exportSize(t.width, t.height, res.toUInt())
         val kbps = exportKbps(vm, size[0].toInt(), size[1].toInt())
         val gif = vm.exportGif
-        val name = "CapCraftForge_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + if (gif) ".gif" else ".mp4"
+        val alpha = vm.exportAlpha && !gif
+        val ending = if (gif) ".gif" else if (alpha) ".mov" else ".mp4"
+        val name = "CapCraftForge_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ending
         val out = withContext(Threads.commands) { exportPath(name) }
         val appContext = context.applicationContext
         val listener = object : ExportListener {
@@ -166,7 +168,14 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             override fun onDone(path: String) {
                 scope.launch {
                     val uri = withContext(Dispatchers.IO) { if (gif) publishGif(appContext, File(path)) else publish(appContext, File(path)) }
-                    ExportService.finish(appContext, if (gif) "Saved to Pictures" else "Saved to your device")
+                    ExportService.finish(
+                        appContext,
+                        when {
+                            gif -> "Saved to Pictures"
+                            alpha -> "Saved to Movies"
+                            else -> "Saved to your device"
+                        },
+                    )
                     stage = Stage.Done(uri)
                 }
             }
@@ -187,7 +196,15 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                 } else {
                     startExport(
                         s,
-                        ExportSettings(res.toUInt(), vm.exportFps.toUInt(), kbps.toUInt(), false, vm.exportHdr && t.hdr, out),
+                        ExportSettings(
+                            resolution = res.toUInt(),
+                            fps = vm.exportFps.toUInt(),
+                            bitrateKbps = kbps.toUInt(),
+                            hevc = false,
+                            hdr = vm.exportHdr && t.hdr,
+                            alpha = alpha,
+                            output = out,
+                        ),
                         listener,
                     )
                 }
@@ -241,7 +258,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 val st = stage
-                if (st is Stage.Done && st.uri != null && !vm.exportGif && !vm.exportPhoto) {
+                if (st is Stage.Done && st.uri != null && !vm.exportGif && !vm.exportPhoto && !vm.exportAlpha) {
                     // the finished video, playing quietly in place of the cover
                     androidx.compose.ui.viewinterop.AndroidView(
                         factory = { ctx ->
@@ -288,12 +305,19 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(LucideIcons.CircleCheck, Palette.Accent, size = 20.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (vm.exportGif || vm.exportPhoto) "Saved to Pictures" else "Saved to your device", style = Type.BodyStrong.copy(fontSize = 16.sp))
+                        Text(
+                            when {
+                                vm.exportGif || vm.exportPhoto -> "Saved to Pictures"
+                                vm.exportAlpha -> "Saved · ProRes 4444 alpha"
+                                else -> "Saved to your device"
+                            },
+                            style = Type.BodyStrong.copy(fontSize = 16.sp),
+                        )
                     }
                     Spacer(Modifier.height(26.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
                         ShareTarget(LucideIcons.Share2, "Share") { st.uri?.let { share(context, it) } }
-                        ShareTarget(LucideIcons.ExternalLink, "Open") { st.uri?.let { open(context, it, vm.exportGif, vm.exportPhoto) } }
+                        ShareTarget(LucideIcons.ExternalLink, "Open") { st.uri?.let { open(context, it, vm.exportGif, vm.exportPhoto, vm.exportAlpha) } }
                     }
                 }
                 is Stage.Failed -> {
@@ -333,10 +357,11 @@ private fun ShareTarget(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 /** Opens the saved file in whatever app the phone shows videos or pictures with. */
-private fun open(context: Context, uri: Uri, gif: Boolean, photo: Boolean = false) {
+private fun open(context: Context, uri: Uri, gif: Boolean, photo: Boolean = false, alpha: Boolean = false) {
     runCatching {
         context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, if (photo) "image/jpeg" else if (gif) "image/gif" else "video/mp4")
+            android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, if (photo) "image/jpeg" else if (gif) "image/gif" else if (alpha) "video/quicktime" else "video/mp4")
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
@@ -388,9 +413,10 @@ private fun publishGif(context: Context, file: File): Uri? = runCatching {
 
 /** Copies the finished file into Movies/CapCraft and deletes the cache copy. */
 private fun publish(context: Context, file: File): Uri? = runCatching {
+    val mime = if (file.extension.equals("mov", ignoreCase = true)) "video/quicktime" else "video/mp4"
     val values = ContentValues().apply {
         put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(MediaStore.Video.Media.MIME_TYPE, mime)
         put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CapCraft Forge")
         put(MediaStore.Video.Media.IS_PENDING, 1)
     }
