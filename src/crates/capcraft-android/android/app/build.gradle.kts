@@ -284,6 +284,8 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            // test build: installs beside the official app, sharing no data with it
+            applicationIdSuffix = ".alpha"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
