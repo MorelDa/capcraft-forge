@@ -32,7 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -432,8 +432,6 @@ private fun clipSubTools(vm: EditorViewModel, clip: ClipView, row: RowKind, leve
             add(Tool("reelfx", "Reel FX", LucideIcons.Clapperboard, aliases = listOf("Effects pack", "Spotlight", "Orbit")) { vm.panel = Panel.ReelFx })
             add(Tool("mask", "Mask", LucideIcons.CircleDashed) { vm.panel = Panel.Mask })
             add(Tool("opacity", "Opacity", LucideIcons.Droplet) { vm.panel = Panel.Opacity })
-            // how an overlay mixes with what is under it
-            if (!main) add(Tool("blend", "Blend", LucideIcons.Layers2, aliases = listOf("Splice")) { vm.panel = Panel.Blend })
         }
         // the models and the heavy processing
         "smart" -> if (!picture) emptyList() else buildList {
@@ -637,6 +635,15 @@ private fun ownTools(vm: EditorViewModel, clip: ClipView, row: RowKind): List<To
             }
             add(duplicate)
             add(delete)
+            // overlay clips: the blend mode and the black-background key right on the bar
+            if (row != RowKind.MAIN) {
+                add(Tool("blend", "Mezclar", LucideIcons.Layers2, aliases = listOf("Blend", "Splice", "Superponer", "Aclarar", "Quitar negro", "Fondo negro")) { vm.panel = Panel.Blend })
+            }
+            // main clips after the first: the transition that brings this clip in, 3D ones included
+            if (row == RowKind.MAIN) {
+                val at = vm.timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN }?.clips?.indexOfFirst { it.id == clip.id } ?: 0
+                if (at > 0) add(Tool("transition", "Transición", LucideIcons.Sparkles, aliases = listOf("Transitions", "Transition", "3D", "Giro 3D")) { vm.panel = Panel.Transition(clip.id) })
+            }
             add(divider("d-drawers"))
             add(drawer("edit", "Edit", LucideIcons.Scissors))
             add(drawer("look", "Look", LucideIcons.Palette))
@@ -724,11 +731,15 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     val effects = io.github.artcraftandroid.capcraft.ui.editor.panels.rememberPackages("effect")
         .filter { it.category !in setOf("Cutout", "Color", "Basic", "Text") && it.id !in io.github.artcraftandroid.capcraft.ui.editor.panels.ADJUST_DUPLICATES }
     val words = query.trim()
-    // a tool is found by its name, or by the name it had before the tools moved
+    // a tool is found by its name (English or Spanish), or by the name it had before the tools moved
     val tools = if (words.isEmpty()) emptyList() else all.filter { tool ->
-        tool.label.contains(words, ignoreCase = true) || tool.aliases.any { it.contains(words, ignoreCase = true) }
+        tool.label.contains(words, ignoreCase = true) ||
+            io.github.artcraftandroid.capcraft.ui.common.Es.tr(tool.label).contains(words, ignoreCase = true) ||
+            tool.aliases.any { it.contains(words, ignoreCase = true) || io.github.artcraftandroid.capcraft.ui.common.Es.tr(it).contains(words, ignoreCase = true) }
     }
-    val found = if (words.isEmpty()) emptyList() else effects.filter { it.name.contains(words, ignoreCase = true) }.take(8)
+    val found = if (words.isEmpty()) emptyList() else effects.filter {
+        it.name.contains(words, ignoreCase = true) || io.github.artcraftandroid.capcraft.ui.common.Es.tr(it.name).contains(words, ignoreCase = true)
+    }.take(8)
 
     /** The clip a suggestion acts on: the selected picture, or the main clip under the playhead. */
     fun target() = selected?.takeIf { it.kind == "video" || it.kind == "image" } ?: vm.mainClipAtPlayhead()

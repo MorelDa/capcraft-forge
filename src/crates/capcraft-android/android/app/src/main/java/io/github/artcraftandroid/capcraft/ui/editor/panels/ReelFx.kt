@@ -32,7 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue

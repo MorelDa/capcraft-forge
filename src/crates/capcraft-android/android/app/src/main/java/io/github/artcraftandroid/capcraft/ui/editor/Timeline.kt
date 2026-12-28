@@ -649,7 +649,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     translate(r.left + 7 * dp, r.top + (r.height - s) / 2) {
                         with(hintPlus) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.TextSecondary)) }
                     }
-                    val label = measurer.measure(text, TextStyle(color = Palette.TextSecondary, fontSize = 12.sp))
+                    val label = measurer.measure(io.github.artcraftandroid.capcraft.ui.common.Es.tr(text), TextStyle(color = Palette.TextSecondary, fontSize = 12.sp))
                     drawText(label, topLeft = Offset(r.left + 7 * dp + s + 5 * dp, r.top + (r.height - label.size.height) / 2))
                     val tile = layout.hintTile(r)
                     if (tile.right > 0) {
@@ -838,7 +838,7 @@ private fun DrawScope.drawLeadingTiles(
             with(icon) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.DockText)) }
         }
         val label = measurer.measure(
-            if (muted) "Unmute\nclip" else "Mute\nclip",
+            if (muted) "Activar\nsonido" else "Silenciar\nclip",
             TextStyle(color = Palette.DockText, fontSize = 11.sp, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             constraints = androidx.compose.ui.unit.Constraints(maxWidth = mute.width.roundToInt().coerceAtLeast(1)),
         )
@@ -858,7 +858,7 @@ private fun DrawScope.drawLeadingTiles(
             with(pencil) { draw(Size(p, p), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)) }
         }
         val label = measurer.measure(
-            "Cover",
+            io.github.artcraftandroid.capcraft.ui.common.Es.tr("Cover"),
             TextStyle(color = Color.White, fontSize = 11.sp, shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 4f)),
         )
         drawText(label, topLeft = Offset(cover.left + (cover.width - label.size.width) / 2, cover.top + 29 * dp))
@@ -970,7 +970,7 @@ private fun DrawScope.drawClip(
                 // what it treats shows once its kind is open, as the reference keeps the resting row to names
                 if (!filter && layout.open != null) {
                     val all = vm.rowOf(clip.id)?.allVideos == true
-                    x = drawChip(if (all) "All videos" else "Main video", x, inner, Color(0xD9FFFFFF), fill, measurer, dp)
+                    x = drawChip(io.github.artcraftandroid.capcraft.ui.common.Es.tr(if (all) "All videos" else "Main video"), x, inner, Color(0xD9FFFFFF), fill, measurer, dp)
                 }
                 drawChip(clip.name, x, inner, Color(0x24000000), Color(0xE6FFFFFF), measurer, dp)
             }

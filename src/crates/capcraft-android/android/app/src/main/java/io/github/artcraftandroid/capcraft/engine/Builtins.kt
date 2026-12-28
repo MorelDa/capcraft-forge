@@ -54,7 +54,7 @@ object Builtins {
         ink.textSize = 220f
         c.drawText("$n", 540f, 840f, ink)
         ink.textSize = 64f
-        c.drawText("Your photo or video", 540f, 1720f, ink)
+        c.drawText("Tu foto o video", 540f, 1720f, ink)
         return save(b, File(dir, "template-place-$n.png"))
     }
 

@@ -38,7 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1155,8 +1155,8 @@ private fun originalFrame(vm: EditorViewModel): Pair<Int, Int> {
 
 // ── Transitions ──
 
-/** The tab order for the engine's transition categories; any others follow. */
-private val TRANSITION_ORDER = listOf("Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "3D", "Light", "Glitch")
+/** The tab order for the engine's transition categories; any others follow. 3D sits right after All. */
+private val TRANSITION_ORDER = listOf("3D", "Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "Light", "Glitch")
 
 /** A frame of a clip for a transition tile: its last when [end], else its first. */
 internal fun cutFrame(c: io.github.artcraftandroid.capcraft.core.ClipView, end: Boolean): android.graphics.Bitmap? = when (c.kind) {
@@ -1195,7 +1195,12 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "transition") }
     val shown = remember(packages, query, tab, categories, keptTab, kept) {
         when {
-            query.isNotBlank() -> packages.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            query.isNotBlank() -> packages.filter {
+                val q = query.trim()
+                it.name.contains(q, ignoreCase = true) ||
+                    io.github.artcraftandroid.capcraft.ui.common.Es.tr(it.name).contains(q, ignoreCase = true) ||
+                    io.github.artcraftandroid.capcraft.ui.common.Es.tr(it.category).contains(q, ignoreCase = true)
+            }
             keptTab -> packages.filter { it.id in kept }
             tab == 0 -> packages
             else -> packages.filter { it.category == categories.getOrNull(tab) }

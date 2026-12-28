@@ -29,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,7 +178,12 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         vm.message = if (Favorites.toggle(context, kind, p.id)) "Added to favorites" else "Removed from favorites"
     }
     val shown = when {
-        query.isNotBlank() -> all.filter { it.name.contains(query.trim(), ignoreCase = true) }
+        query.isNotBlank() -> all.filter {
+            val q = query.trim()
+            it.name.contains(q, ignoreCase = true) ||
+                io.github.artcraftandroid.capcraft.ui.common.Es.tr(it.name).contains(q, ignoreCase = true) ||
+                io.github.artcraftandroid.capcraft.ui.common.Es.tr(it.category).contains(q, ignoreCase = true)
+        }
         keptTab -> all.filter { it.id in kept }
         category == 0 -> all
         else -> all.filter { it.category == categories.getOrNull(category) }

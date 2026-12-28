@@ -79,59 +79,17 @@ fn videos(session: &Session) -> Vec<(String, Video)> {
         .collect()
 }
 
-/// Queues the scrub copy and the proxy of every video not in `seen`, then
-/// adds it there. A copy already written is adopted at once; a proxy is
-/// only written for a video larger than full HD.
-pub(crate) fn see_to(session: &Session, seen: &mut HashSet<String>) {
-    let project = Path::new(session.path());
-    for (id, video) in videos(session) {
-        if seen.insert(id) {
-            // Neither copy keeps alpha: the frame read from them would
-            // draw the clear parts opaque over the lanes below. Alpha
-            // videos are read from the original for scrubbing and playback.
-            if video.alpha {
-                log::info!(
-                    "{}: alpha video, reading the original (no proxy or scrub copy)",
-                    video.path
-                );
-                continue;
-            }
-            // The proxy first: the lane runs in order, and the scrub copy
-            // is then made from the proxy rather than from the file again.
-            concat_host::proxy::ensure(
-                project,
-                &video.path,
-                video.width,
-                video.height,
-                video.range,
-                video.hdr,
-            );
-            concat_host::scrub::ensure(
-                project,
-                &video.path,
-                video.width,
-                video.height,
-                video.range,
-                video.hdr,
-            );
-        }
-    }
-}
+/// Copies are no longer prepared eagerly: making a proxy and a scrub copy of every
+/// video on import kept the CPU and disk busy for minutes on a phone and left the
+/// "Preparing clips" spinner on screen. Playback, scrubbing and export read the
+/// files directly (hardware decoders handle them), so importing is immediate.
+pub(crate) fn see_to(_session: &Session, _seen: &mut HashSet<String>) {}
 
-/// How many of the project's videos have no copy queued or being written.
-pub(crate) fn preparing(session: &Session) -> crate::session::Preparing {
-    let all = videos(session);
-    let needed: Vec<_> = all.iter().filter(|(_, video)| !video.alpha).collect();
-    let waiting = needed
-        .iter()
-        .filter(|(_, video)| {
-            concat_host::scrub::pending(&video.path) || concat_host::proxy::pending(&video.path)
-        })
-        .count();
-    let total = u32::try_from(needed.len()).unwrap_or(u32::MAX);
+/// Nothing is prepared in the background now, so everything is ready at once.
+pub(crate) fn preparing(_session: &Session) -> crate::session::Preparing {
     crate::session::Preparing {
-        ready: total.saturating_sub(u32::try_from(waiting).unwrap_or(u32::MAX)),
-        total,
+        ready: 0,
+        total: 0,
     }
 }
 
