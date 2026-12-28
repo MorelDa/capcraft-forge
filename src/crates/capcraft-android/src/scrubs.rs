@@ -9,8 +9,10 @@
 //! export read the files themselves.
 //! See `concat_host::scrub` and `concat_host::proxy`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use concat_host::session::Session;
 use concat_project::model::MediaKind;
@@ -24,6 +26,34 @@ struct Video {
     range: Option<concat_media::ColorRange>,
     hdr: bool,
     alpha: bool,
+}
+
+/// Whether the video at `path` has alpha, cached by its size and modification time so the
+/// once-a-second preparing poll and every edit do not re-open every file through FFmpeg.
+fn alpha_of(path: &str) -> bool {
+    type Stamp = (u64, Option<SystemTime>);
+    static CACHE: OnceLock<Mutex<HashMap<String, (Stamp, bool)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let stamp = std::fs::metadata(path)
+        .ok()
+        .map(|meta| (meta.len(), meta.modified().ok()));
+    if let Some(known) = stamp.as_ref() {
+        if let Ok(map) = cache.lock() {
+            if let Some((held, alpha)) = map.get(path) {
+                if held == known {
+                    return *alpha;
+                }
+            }
+        }
+    }
+    let alpha = concat_media::probe(path)
+        .ok()
+        .and_then(|info| info.video)
+        .is_some_and(|video| video.alpha);
+    if let (Some(known), Ok(mut map)) = (stamp, cache.lock()) {
+        map.insert(path.to_owned(), (known, alpha));
+    }
+    alpha
 }
 
 /// The project's videos, every one, by id.
@@ -42,10 +72,7 @@ fn videos(session: &Session) -> Vec<(String, Video)> {
                     height: item.height?,
                     range: item.color_range.map(concat_export::engine_range),
                     hdr: item.color_space.is_hdr(),
-                    alpha: concat_media::probe(&item.path)
-                        .ok()
-                        .and_then(|info| info.video)
-                        .is_some_and(|video| video.alpha),
+                    alpha: alpha_of(&item.path),
                 },
             ))
         })

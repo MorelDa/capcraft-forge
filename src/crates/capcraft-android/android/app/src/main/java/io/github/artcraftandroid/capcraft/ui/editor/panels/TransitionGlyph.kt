@@ -33,7 +33,7 @@ private val FROM = Color(0xFF2EC4D6)
 private val TO = Color(0xFFE5487A)
 
 /** How a transition package moves, judged from its id, for drawing its tile. */
-private enum class Motion { Fade, Flash, Wipe, Clock, Iris, Push, Slide, Zoom, Spin, Cube, Glitch }
+private enum class Motion { Fade, Flash, Wipe, Clock, Iris, Push, Slide, Zoom, Spin, Cube, Glitch, Flip, Tilt, Dolly }
 
 private fun motionOf(id: String): Motion = when {
     "light-leak" in id || "burn" in id -> Motion.Flash
@@ -47,6 +47,9 @@ private fun motionOf(id: String): Motion = when {
     "spin" in id || "swirl" in id -> Motion.Spin
     "cube" in id -> Motion.Cube
     "glitch" in id -> Motion.Glitch
+    "flip-3d" in id -> Motion.Flip
+    "tilt-3d" in id -> Motion.Tilt
+    "dolly-3d" in id -> Motion.Dolly
     else -> Motion.Fade
 }
 
@@ -196,6 +199,39 @@ private fun DrawScope.draw(motion: Motion, t: Float, s: Sides) {
                         if (early) to(s, alpha = a) else from(s, alpha = a)
                     }
                 }
+            }
+        }
+        Motion.Flip -> {
+            // a card turning about its upright axis: one face narrows into the turn, the other widens out
+            val face = if (t < 0.5f) 1f - t * 2f else (t - 0.5f) * 2f
+            val openness = 0.08f + 0.92f * face
+            val shade = 1f - (0.45f + 0.55f * face)
+            scale(scaleX = openness, scaleY = 1f) {
+                if (t < 0.5f) from(s) else to(s)
+                drawRect(Color.Black, alpha = shade)
+            }
+            drawLine(Color(0x66000000), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), 1.dp.toPx())
+        }
+        Motion.Tilt -> {
+            // a card tumbling about its horizontal axis
+            val face = if (t < 0.5f) 1f - t * 2f else (t - 0.5f) * 2f
+            val openness = 0.08f + 0.92f * face
+            val shade = 1f - (0.45f + 0.55f * face)
+            scale(scaleX = 1f, scaleY = openness) {
+                if (t < 0.5f) from(s) else to(s)
+                drawRect(Color.Black, alpha = shade)
+            }
+            drawLine(Color(0x66000000), Offset(0f, h * 0.5f), Offset(w, h * 0.5f), 1.dp.toPx())
+        }
+        Motion.Dolly -> {
+            // the camera pushes into the outgoing shot while the incoming one settles forward from depth
+            if (t < 0.62f) {
+                val k = (t / 0.62f).coerceIn(0f, 1f)
+                scale(1f + k * 1.5f) { from(s, alpha = 1f - k * 0.4f) }
+            }
+            if (t > 0.32f) {
+                val k = ((t - 0.32f) / 0.68f).coerceIn(0f, 1f)
+                scale(0.3f + 0.7f * k) { to(s, alpha = k) }
             }
         }
     }

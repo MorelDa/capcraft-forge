@@ -159,9 +159,9 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         when (kind) {
             // the colour-correction packages belong to Adjust, not to the filter shelf
             "filter" -> it.id != "concat.adjust" && it.category != "Adjust"
-            // keying and masking have tools of their own (Remove BG, Mask), and the colour and
-            // detail corrections are Adjust's
-            "effect" -> it.category !in setOf("Cutout", "Color", "Basic", "Text") && it.id !in ADJUST_DUPLICATES
+            // masking and the cutout tools have tools of their own (Remove BG, Mask), the black and
+            // colour keys stay on the effects shelf; the colour and detail corrections are Adjust's
+            "effect" -> (it.category !in setOf("Cutout", "Color", "Basic", "Text") || it.id in KEYING_EFFECTS) && it.id !in ADJUST_DUPLICATES
             // loudness, noise and voice cleaning are ticks in the Volume panel
             "audio" -> it.id !in CLEANER_IDS
             else -> true
@@ -545,6 +545,9 @@ private val KNOB_GROUPS = listOf("Light", "Color", "Detail", "Curves")
  * layers, but the effect browser leaves them out so each control is in one place.
  */
 internal val ADJUST_DUPLICATES = setOf("concat.vignette", "concat.film-grain")
+
+/** Keying packages that stay on the effects shelf alongside the Splice panel's one-tap switches. */
+private val KEYING_EFFECTS = setOf("concat.remove-black", "concat.luma-key", "concat.chroma-key")
 
 /** A smart tool before the knobs: worked out from the picture under the playhead, then set on them. */
 private class SmartTool(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val colourOnly: Boolean, val sheet: String? = null)

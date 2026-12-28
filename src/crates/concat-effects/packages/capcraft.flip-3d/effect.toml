@@ -1,0 +1,27 @@
+format = 2
+
+# CapCraft's 3D flip. Written for CapCraft for Android (AGPL-3.0-or-later).
+
+[effect]
+id = "capcraft.flip-3d"
+name = "3D Flip"
+version = 1
+kind = "transition"
+category = "3D"
+order = 50
+description = "The shots are the two faces of a card turning about its upright axis, with perspective, shading as the faces swing into and out of view."
+
+[[param]]
+key = "perspective"
+label = "Perspective"
+type = "int"
+min = 40
+max = 200
+default = 100
+step = 5
+unit = "%"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"
+fallback = "cross-fade"

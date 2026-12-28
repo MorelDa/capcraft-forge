@@ -114,7 +114,15 @@ private val MODERN_OUT = listOf(
 )
 
 /** The clip's resting values the keys lead to or from. */
-private data class Base(val scale: Double, val x: Double, val y: Double, val rotation: Double, val opacity: Double)
+private data class Base(
+    val scale: Double,
+    val x: Double,
+    val y: Double,
+    val rotation: Double,
+    val opacity: Double,
+    val stretchX: Double = 1.0,
+    val stretchY: Double = 1.0,
+)
 
 /** Keys for one property through a run of (at, value) stops. */
 private fun run(property: String, vararg stops: Pair<Double, Double>) = stops.map { (at, v) -> Triple(property, at, v) }
@@ -122,7 +130,64 @@ private fun run(property: String, vararg stops: Pair<Double, Double>) = stops.ma
 /** The same preset played backwards, an in turned into an out. */
 private fun backwards(name: String, of: Anim) = Anim(name, of.category, of.ease) { b -> of.keys(b).map { (p, at, v) -> Triple(p, 1.0 - at, v) } }
 
-private val IN = MODERN_IN + listOf(
+/**
+ * The 3D ins, in the spirit of a motion-graphics logo studio: turns and card flips faked with the
+ * engine's stretch keys, perspective zooms from depth, and elastic settles that feel solid.
+ */
+private val THREE_D_IN = listOf(
+    Anim("3D Flip", "3D", SETTLE) { b ->
+        run("stretchX", 0.0 to b.stretchX * 0.12, 0.55 to b.stretchX * 1.08, 1.0 to b.stretchX) +
+            run("rotation", 0.0 to b.rotation - 18, 1.0 to b.rotation) +
+            run("scale", 0.0 to b.scale * 0.86, 1.0 to b.scale) +
+            run("opacity", 0.0 to 0.0, 0.35 to b.opacity)
+    },
+    Anim("3D Flip up", "3D", SETTLE) { b ->
+        run("stretchY", 0.0 to b.stretchY * 0.12, 0.55 to b.stretchY * 1.08, 1.0 to b.stretchY) +
+            run("offsetY", 0.0 to b.y + 0.12, 1.0 to b.y) +
+            run("scale", 0.0 to b.scale * 0.9, 1.0 to b.scale) +
+            run("opacity", 0.0 to 0.0, 0.35 to b.opacity)
+    },
+    Anim("3D Card spin", "3D", SETTLE) { b ->
+        run("stretchX", 0.0 to b.stretchX * 0.1, 0.5 to b.stretchX * 1.14, 0.78 to b.stretchX * 0.96, 1.0 to b.stretchX) +
+            run("rotation", 0.0 to b.rotation - 24, 0.6 to b.rotation + 3, 1.0 to b.rotation) +
+            run("scale", 0.0 to b.scale * 0.78, 1.0 to b.scale) +
+            run("opacity", 0.0 to 0.0, 0.25 to b.opacity)
+    },
+    Anim("3D Cube roll", "3D", SETTLE) { b ->
+        run("rotation", 0.0 to b.rotation - 80, 1.0 to b.rotation) +
+            run("stretchX", 0.0 to b.stretchX * 0.35, 0.55 to b.stretchX * 1.06, 1.0 to b.stretchX) +
+            run("stretchY", 0.0 to b.stretchY * 0.72, 0.55 to b.stretchY * 1.04, 1.0 to b.stretchY) +
+            run("offsetX", 0.0 to b.x - 0.1, 1.0 to b.x) +
+            run("scale", 0.0 to b.scale * 0.88, 1.0 to b.scale) +
+            run("opacity", 0.0 to 0.0, 0.3 to b.opacity)
+    },
+    Anim("3D Depth in", "3D", SETTLE) { b ->
+        run("scale", 0.0 to b.scale * 0.28, 0.72 to b.scale * 1.05, 1.0 to b.scale) +
+            run("offsetY", 0.0 to b.y - 0.04, 0.72 to b.y + 0.008, 1.0 to b.y) +
+            run("opacity", 0.0 to 0.0, 0.68 to b.opacity)
+    },
+    Anim("3D Swing", "3D", SETTLE) { b ->
+        run("rotation", 0.0 to b.rotation - 32, 0.62 to b.rotation + 4, 1.0 to b.rotation) +
+            run("stretchX", 0.0 to b.stretchX * 0.55, 0.62 to b.stretchX * 1.05, 1.0 to b.stretchX) +
+            run("offsetX", 0.0 to b.x - 0.14, 1.0 to b.x) +
+            run("scale", 0.0 to b.scale * 0.9, 1.0 to b.scale) +
+            run("opacity", 0.0 to 0.0, 0.4 to b.opacity)
+    },
+    Anim("3D Pop", "3D", SETTLE) { b ->
+        run("scale", 0.0 to b.scale * 0.35, 0.58 to b.scale * 1.14, 0.8 to b.scale * 0.97, 1.0 to b.scale) +
+            run("stretchX", 0.0 to b.stretchX * 0.7, 0.58 to b.stretchX * 1.04, 1.0 to b.stretchX) +
+            run("stretchY", 0.0 to b.stretchY * 0.7, 0.58 to b.stretchY * 1.04, 1.0 to b.stretchY) +
+            run("opacity", 0.0 to 0.0, 0.22 to b.opacity)
+    },
+    Anim("3D Fall", "3D", SETTLE) { b ->
+        run("offsetY", 0.0 to b.y - 0.55, 0.68 to b.y + 0.04, 0.85 to b.y - 0.015, 1.0 to b.y) +
+            run("rotation", 0.0 to b.rotation - 38, 0.7 to b.rotation + 6, 1.0 to b.rotation) +
+            run("stretchY", 0.0 to b.stretchY * 1.12, 0.7 to b.stretchY * 0.94, 1.0 to b.stretchY) +
+            run("opacity", 0.0 to 0.0, 0.32 to b.opacity)
+    },
+)
+
+private val IN = MODERN_IN + THREE_D_IN + listOf(
     Anim("Fade in", "Basic") { b -> run("opacity", 0.0 to 0.0, 1.0 to b.opacity) },
     Anim("Zoom in", "Basic") { b -> run("scale", 0.0 to b.scale * 0.6, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.5 to b.opacity) },
     Anim("Zoom out", "Basic") { b -> run("scale", 0.0 to b.scale * 1.5, 1.0 to b.scale) },
@@ -193,6 +258,14 @@ private val OUT = MODERN_OUT + listOf(
     backwards("Elastic out", inNamed("Elastic")),
     backwards("Pop down", inNamed("Pop up")),
     backwards("Wiggle out", inNamed("Wiggle in")),
+    backwards("3D Flip out", inNamed("3D Flip")),
+    backwards("3D Flip down", inNamed("3D Flip up")),
+    backwards("3D Card spin out", inNamed("3D Card spin")),
+    backwards("3D Cube roll out", inNamed("3D Cube roll")),
+    backwards("3D Depth out", inNamed("3D Depth in")),
+    backwards("3D Swing out", inNamed("3D Swing")),
+    backwards("3D Pop out", inNamed("3D Pop")),
+    backwards("3D Fall out", inNamed("3D Fall")),
 )
 
 private val COMBO = listOf(
@@ -346,9 +419,10 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
         val base = Base(
             json.optDouble("scale", 1.0), json.optDouble("offsetX", 0.0), json.optDouble("offsetY", 0.0),
             json.optDouble("rotation", 0.0), json.optDouble("opacity", 1.0),
+            json.optDouble("stretchX", 1.0), json.optDouble("stretchY", 1.0),
         )
         val batch = JSONArray()
-        for (p in listOf("opacity", "scale", "offsetX", "offsetY", "rotation")) {
+        for (p in listOf("opacity", "scale", "offsetX", "offsetY", "rotation", "stretchX", "stretchY")) {
             batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clip.id).put("property", p))
         }
 
@@ -567,6 +641,8 @@ private fun AnimGlyph(
         val h = this.size.height
         val full = picture != null
         val s = at("scale", 1.0).toFloat()
+        val sx = at("stretchX", 1.0).toFloat().coerceIn(0.1f, 3f)
+        val sy = at("stretchY", 1.0).toFloat().coerceIn(0.1f, 3f)
         val x = at("offsetX", 0.0).toFloat() * w * (if (full) 1f else 0.5f)
         val y = at("offsetY", 0.0).toFloat() * (if (full) h else w * 0.5f)
         val r = at("rotation", 0.0).toFloat()
@@ -576,7 +652,8 @@ private fun AnimGlyph(
             withTransform({
                 translate(x, y)
                 rotate(r)
-                scale(s * (if (full) 1f else 0.6f), s * (if (full) 1f else 0.6f))
+                val fit = if (full) 1f else 0.6f
+                scale(s * sx * fit, s * sy * fit)
             }) {
                 if (picture != null) {
                     // the clip's own frame filling the tile, its longer side cropped

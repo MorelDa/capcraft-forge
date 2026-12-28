@@ -1,0 +1,27 @@
+format = 2
+
+# CapCraft's 3D dolly. Written for CapCraft for Android (AGPL-3.0-or-later).
+
+[effect]
+id = "capcraft.dolly-3d"
+name = "3D Dolly"
+version = 1
+kind = "transition"
+category = "3D"
+order = 52
+description = "The camera pushes through the outgoing shot as it zooms and turns, then draws back as the incoming shot settles forward from depth."
+
+[[param]]
+key = "depth"
+label = "Depth"
+type = "int"
+min = 0
+max = 100
+default = 70
+step = 1
+unit = "%"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"
+fallback = "cross-fade"

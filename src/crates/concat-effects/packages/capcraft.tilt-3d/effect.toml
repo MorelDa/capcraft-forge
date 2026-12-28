@@ -1,0 +1,27 @@
+format = 2
+
+# CapCraft's 3D tilt. Written for CapCraft for Android (AGPL-3.0-or-later).
+
+[effect]
+id = "capcraft.tilt-3d"
+name = "3D Tilt"
+version = 1
+kind = "transition"
+category = "3D"
+order = 51
+description = "The shots are the two faces of a card tumbling about its horizontal axis, with perspective, shading as the faces tilt through view."
+
+[[param]]
+key = "perspective"
+label = "Perspective"
+type = "int"
+min = 40
+max = 200
+default = 100
+step = 5
+unit = "%"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"
+fallback = "cross-fade"

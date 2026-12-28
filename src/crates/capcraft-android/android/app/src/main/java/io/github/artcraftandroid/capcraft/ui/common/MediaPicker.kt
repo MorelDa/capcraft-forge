@@ -240,6 +240,10 @@ fun MediaPickerHost() {
 @Composable
 private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (List<Uri>) -> Unit, onCollage: (List<Uri>) -> Unit) {
     val context = LocalContext.current
+    // any file on the phone, not only what MediaStore has indexed: .mov, .mod and other formats
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onDone(listOf(uri))
+    }
     val tabs = when (req.kinds) {
         MediaKinds.VIDEO -> listOf("Videos")
         MediaKinds.IMAGE -> listOf("Photos")
@@ -290,6 +294,14 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
                 Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White), contentAlignment = Alignment.Center) {
                     Glyph(if (albums) LucideIcons.ChevronUp else LucideIcons.ChevronDown, Color.Black, size = 13.dp)
                 }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(Color(0xFF242424))
+                    .clickable { files.launch(arrayOf("*/*")) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text("Files", style = Type.Small.copy(color = Palette.Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF222222)))

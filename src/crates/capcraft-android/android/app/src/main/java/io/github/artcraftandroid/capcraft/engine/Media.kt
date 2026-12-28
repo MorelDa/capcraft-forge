@@ -4,21 +4,35 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.github.artcraftandroid.capcraft.core.mediaFolder
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** Picked files copied into a project, so the project keeps working whatever happens to the originals. */
+/**
+ * Picked files brought into a project: a file already on the phone's storage is linked in place
+ * where the filesystem allows it, so a multi-gigabyte movie loads at once and takes no extra room;
+ * anything else is copied, so the project keeps working whatever happens to the originals.
+ */
 object Media {
-    /** Copies [uri] into the project's media folder and returns the copy. */
+    /** Links or copies [uri] into the project's media folder and returns the file. */
     fun importUri(context: Context, projectPath: String, uri: Uri): File {
         val resolver = context.contentResolver
         val dir = File(mediaFolder(projectPath))
         val name = safeName(displayName(resolver, uri))
         val out = uniqueFile(dir, name)
+        // A path on shared storage is quick to reach: link to it when it can be read directly.
+        val local = localPath(context, uri)?.takeIf { it.isFile && it.canRead() }
+        if (local != null && readable(local) && link(local, out)) {
+            markImported(projectPath, uri)
+            return out
+        }
         // The whole file is copied before it is read. Check space first so a
         // large video on a nearly full phone says so instead of failing with
         // "No space left on device" half way through the copy.
@@ -35,7 +49,7 @@ object Media {
             }
         }
         try {
-            resolver.openInputStream(uri)?.use { input -> FileOutputStream(out).use { input.copyTo(it, 1 shl 16) } }
+            resolver.openInputStream(uri)?.use { input -> FileOutputStream(out).use { input.copyTo(it, 1 shl 20) } }
                 ?: throw IllegalStateException("Could not read the file.")
         } catch (error: Throwable) {
             out.delete()
@@ -44,9 +58,56 @@ object Media {
             }
             throw error
         }
-        // kept so the picker can mark what is in this project already
-        runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
+        markImported(projectPath, uri)
         return out
+    }
+
+    /** Remembers the phone's media brought into the project, so the picker can mark what is in it already. */
+    private fun markImported(projectPath: String, uri: Uri) {
+        runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
+    }
+
+    /** The real file behind a local content:// or file:// URI, when the provider tells us or it can be worked out. */
+    private fun localPath(context: Context, uri: Uri): File? {
+        when (uri.scheme?.lowercase()) {
+            "file" -> return uri.path?.takeIf { it.isNotEmpty() }?.let(::File)
+            "content" -> {}
+            else -> return null
+        }
+        var found: File? = null
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                val column = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                if (column >= 0 && c.moveToFirst() && !c.isNull(column)) {
+                    c.getString(column)?.takeIf { it.isNotBlank() }?.let { found = File(it) }
+                }
+            }
+        }
+        if (found != null) return found
+        // The system file picker's shared-storage URIs: document/primary:Movies/clip.mov
+        val doc = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        val parts = doc.split(':', limit = 2)
+        if (parts.size != 2 || parts[1].isBlank()) return null
+        val root = if (parts[0].equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            File("/storage", parts[0])
+        }
+        return File(root, parts[1])
+    }
+
+    /** Whether [file] opens for reading by its path, as it must for a link to stand in for a copy. */
+    private fun readable(file: File): Boolean = runCatching {
+        FileInputStream(file).use { it.channel.size() }
+    }.isSuccess
+
+    /** Points [out] at [source] with a symbolic link; false when the filesystem or permissions refuse. */
+    private fun link(source: File, out: File): Boolean = try {
+        android.system.Os.symlink(source.absolutePath, out.absolutePath)
+        true
+    } catch (_: Throwable) {
+        runCatching { out.delete() }
+        false
     }
 
     private fun fileSize(resolver: ContentResolver, uri: Uri): Long? = runCatching {

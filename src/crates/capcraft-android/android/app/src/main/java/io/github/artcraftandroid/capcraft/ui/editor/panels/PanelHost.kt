@@ -727,13 +727,97 @@ private fun BlendSample(id: String) {
     }
 }
 
-/** How an overlay mixes with what is under it: the modes across, and how strongly under them. */
+/** One keying slider shown in Splice: the package parameter it sets and its range. */
+private class KeyKnob(val key: String, val label: String, val min: Float, val max: Float, val default: Float, val step: Float)
+
+private const val REMOVE_BLACK = "concat.remove-black"
+private const val LUMA_KEY = "concat.luma-key"
+
+private val BLACK_KNOBS = listOf(
+    KeyKnob("threshold", "Black level", 0f, 50f, 4f, 1f),
+    KeyKnob("strength", "Strength", 50f, 400f, 100f, 5f),
+)
+
+private val LUMA_KNOBS = listOf(
+    KeyKnob("threshold", "Threshold", 0f, 100f, 10f, 1f),
+    KeyKnob("softness", "Softness", 0f, 50f, 10f, 1f),
+)
+
+/** Puts [pkg] on the clip's picture chain with its defaults, or takes it off. */
+private fun toggleChainEffect(vm: EditorViewModel, clipId: String, pkg: String) {
+    val chain = vm.clipJson(clipId)?.optJSONArray("videoEffects") ?: JSONArray()
+    val next = JSONArray()
+    var had = false
+    for (i in 0 until chain.length()) {
+        val link = chain.getJSONObject(i)
+        if (link.optString("id") == pkg) had = true else next.put(link)
+    }
+    if (!had) next.put(JSONObject().put("id", pkg).put("params", JSONObject()))
+    vm.patch(clipId, JSONObject().put("videoEffects", next))
+}
+
+/** A keying switch in Splice, filled with the accent when on. */
+@Composable
+private fun KeyToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (on) Palette.Accent else Color(0xFF2E2E2E))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            label,
+            style = Type.Small.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (on) Color.Black else Palette.Text,
+            ),
+        )
+    }
+}
+
+/** The knobs of one keying package on the clip's chain, as sliders under the switches. */
+@Composable
+private fun KeySliders(vm: EditorViewModel, clipId: String, pkg: String, knobs: List<KeyKnob>, params: JSONObject) {
+    knobs.forEach { knob ->
+        androidx.compose.runtime.key(pkg, knob.key) {
+            var held by remember(clipId, pkg, knob.key) { mutableStateOf<Float?>(null) }
+            var dragging by remember(clipId, pkg, knob.key) { mutableStateOf(false) }
+            val value = params.optDouble(knob.key, knob.default.toDouble()).toFloat()
+            LaunchedEffect(value) { if (!dragging) held = null }
+            ValueSlider(
+                value = held ?: value,
+                range = knob.min..knob.max,
+                label = { v -> "${v.roundToInt()}" },
+                onChange = { v ->
+                    dragging = true
+                    val snapped = (kotlin.math.round(v / knob.step) * knob.step).coerceIn(knob.min, knob.max)
+                    held = snapped
+                    setKnob(vm, clipId, pkg, knob.key, snapped.toDouble(), "key-${pkg.substringAfterLast('.')}-${knob.key}")
+                },
+                onDone = {
+                    dragging = false
+                    vm.endGesture()
+                },
+                title = knob.label,
+            )
+        }
+    }
+}
+
+/** How an overlay mixes with what is under it: the modes across, how strongly under them, and keying for black. */
 @Composable
 private fun BlendPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val json = remember(clip.json) { vm.clipJson(clip.id) }
     val current = json?.optString("blend")?.ifEmpty { "normal" } ?: "normal"
-    PanelFrame("Splice", vm, height = 190.dp) {
+    val links = remember(json) {
+        json?.optJSONArray("videoEffects")?.let { c -> (0 until c.length()).map { c.getJSONObject(it) } }.orEmpty()
+    }
+    val black = links.firstOrNull { it.optString("id") == REMOVE_BLACK }
+    val luma = links.firstOrNull { it.optString("id") == LUMA_KEY }
+    val height = 216.dp + (if (black != null) 108.dp else 0.dp) + (if (luma != null) 108.dp else 0.dp)
+    PanelFrame("Splice", vm, height = height) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
                 ChoiceTile(label, current == id, onClick = {
@@ -744,6 +828,26 @@ private fun BlendPanel(vm: EditorViewModel) {
             }
         }
         OpacitySlider(vm, clip, "blend-opacity")
+        // black-backdrop overlays (fire, sparks, logos, lettering on black) keyed in one tap
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Black background",
+                style = Type.Small.copy(fontSize = 12.sp, color = Palette.TextSecondary),
+                modifier = Modifier.weight(1f),
+            )
+            KeyToggle("Remove black", black != null) { toggleChainEffect(vm, clip.id, REMOVE_BLACK) }
+            Spacer(Modifier.width(8.dp))
+            KeyToggle("Luma key", luma != null) { toggleChainEffect(vm, clip.id, LUMA_KEY) }
+        }
+        if (black != null) {
+            KeySliders(vm, clip.id, REMOVE_BLACK, BLACK_KNOBS, black.optJSONObject("params") ?: JSONObject())
+        }
+        if (luma != null) {
+            KeySliders(vm, clip.id, LUMA_KEY, LUMA_KNOBS, luma.optJSONObject("params") ?: JSONObject())
+        }
     }
 }
 
@@ -1052,7 +1156,7 @@ private fun originalFrame(vm: EditorViewModel): Pair<Int, Int> {
 // ── Transitions ──
 
 /** The tab order for the engine's transition categories; any others follow. */
-private val TRANSITION_ORDER = listOf("Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "Light", "Glitch")
+private val TRANSITION_ORDER = listOf("Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "3D", "Light", "Glitch")
 
 /** A frame of a clip for a transition tile: its last when [end], else its first. */
 internal fun cutFrame(c: io.github.artcraftandroid.capcraft.core.ClipView, end: Boolean): android.graphics.Bitmap? = when (c.kind) {
