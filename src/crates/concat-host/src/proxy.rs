@@ -26,8 +26,8 @@ use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
 use concat_media::{ColorRange, EncodeOptions, Encoder, FrameSink, Priority, RateMode, VideoCodec};
 
 /// A file with more pixels than this gets a proxy: anything larger than
-/// full HD.
-const PIXELS_WITHOUT_PROXY: u64 = 1920 * 1080;
+/// 720p (so 1080p phone videos play smoothly too).
+const PIXELS_WITHOUT_PROXY: u64 = 1280 * 720;
 /// The proxy's long side is the original's divided by this, and never
 /// shorter than [`SHORTEST_LONG_SIDE`].
 const DIVISOR: u32 = 4;
@@ -460,9 +460,11 @@ mod tests {
     }
 
     #[test]
-    fn only_files_larger_than_hd_get_a_proxy() {
-        assert!(!wanted(1920, 1080));
+    fn only_files_larger_than_720p_get_a_proxy() {
+        assert!(wanted(1920, 1080));
+        assert!(wanted(1080, 1920));
         assert!(!wanted(1280, 720));
+        assert!(!wanted(720, 1280));
         assert!(wanted(3840, 2160));
         assert!(wanted(2560, 1440));
         assert!(!wanted(0, 0));

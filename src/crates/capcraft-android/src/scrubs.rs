@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 CapCraft contributors
 
-//! Each video's scrub copy, read while the playhead is dragged: written in
-//! the background into the project's cache, one at a time, from the moment
-//! the video is added or the project opens. Playback reads each video's
-//! proxy, a quarter-size H.264 copy written on the same lane just before its
-//! scrub copy, which is then read from the proxy; the playhead at rest and the
-//! export read the files themselves.
+//! Each video's proxy, read while the playhead is playing or dragged: written
+//! in the background into the project's cache, one at a time, from the moment
+//! the video is added or the project opens. The playhead at rest and the
+//! export read the files themselves. Scrub copies are no longer written, so
+//! importing is immediate; the proxy is what keeps playback smooth.
 //! See `concat_host::scrub` and `concat_host::proxy`.
 
 use std::collections::{HashMap, HashSet};
@@ -79,13 +78,40 @@ fn videos(session: &Session) -> Vec<(String, Video)> {
         .collect()
 }
 
-/// Copies are no longer prepared eagerly: making a proxy and a scrub copy of every
-/// video on import kept the CPU and disk busy for minutes on a phone and left the
-/// "Preparing clips" spinner on screen. Playback, scrubbing and export read the
-/// files directly (hardware decoders handle them), so importing is immediate.
-pub(crate) fn see_to(_session: &Session, _seen: &mut HashSet<String>) {}
+/// Queues the proxy of every video not in `seen`, then adds it there. A copy
+/// already written is adopted at once; only videos larger than 720p get one,
+/// and alpha videos always read the original. Scrub copies are not made: they
+/// kept import slow and the "Preparing clips" spinner on screen, and the proxy
+/// alone keeps playback and scrubbing smooth.
+pub(crate) fn see_to(session: &Session, seen: &mut HashSet<String>) {
+    let project = Path::new(session.path());
+    for (id, video) in videos(session) {
+        if seen.insert(id) {
+            // A proxy keeps no alpha: the frame read from it would draw
+            // the clear parts opaque over the lanes below. Alpha videos
+            // are read from the original for scrubbing and playback.
+            if video.alpha {
+                log::info!(
+                    "{}: alpha video, reading the original (no proxy)",
+                    video.path
+                );
+                continue;
+            }
+            concat_host::proxy::ensure(
+                project,
+                &video.path,
+                video.width,
+                video.height,
+                video.range,
+                video.hdr,
+            );
+        }
+    }
+}
 
-/// Nothing is prepared in the background now, so everything is ready at once.
+/// Nothing waits on the editor's screen, so everything is ready at once: the
+/// proxies are written in the background and the "Preparing clips" badge is
+/// gone.
 pub(crate) fn preparing(_session: &Session) -> crate::session::Preparing {
     crate::session::Preparing {
         ready: 0,
@@ -101,11 +127,8 @@ pub(crate) fn sweep(session: &Session) {
         .into_iter()
         .filter(|(_, video)| !video.alpha)
         .collect();
-    let keep: HashSet<_> = opaque
-        .iter()
-        .filter_map(|(_, video)| concat_host::scrub::path_for(project, &video.path, video.range))
-        .collect();
-    let swept = concat_host::scrub::sweep(project, &keep);
+    // Scrub copies are no longer written: sweep the ones earlier builds left.
+    let swept = concat_host::scrub::sweep(project, &HashSet::new());
     if swept > 0 {
         log::info!(
             "{swept} stale scrub copies swept from {}",

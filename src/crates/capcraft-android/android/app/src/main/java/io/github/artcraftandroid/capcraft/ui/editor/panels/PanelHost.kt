@@ -671,9 +671,9 @@ private fun CurveGlyph(points: List<Pair<Double, Double>>?) {
  * Slide multiply), by the name the engine keeps; the engine's last three follow.
  */
 private val BLENDS = listOf(
-    "normal" to "Normal", "screen" to "Filter", "darken" to "Darken", "overlay" to "Overlay", "multiply" to "Slide",
-    "lighten" to "Lighten", "hardLight" to "Hard", "softLight" to "Soft", "linearBurn" to "Burn", "colorBurn" to "Color burn",
-    "colorDodge" to "Dodge", "add" to "Add", "difference" to "Difference", "exclusion" to "Exclusion",
+    "normal" to "Normal", "screen" to "Trama", "darken" to "Oscurecer", "overlay" to "Superponer", "multiply" to "Multiplicar",
+    "lighten" to "Aclarar", "hardLight" to "Luz fuerte", "softLight" to "Luz suave", "linearBurn" to "Quemar lineal", "colorBurn" to "Sobreexponer",
+    "colorDodge" to "Subexponer", "add" to "Añadir", "difference" to "Diferencia", "exclusion" to "Exclusión",
 )
 
 /** The phone's own drawing of each mode, for its tile's sample (linear burn has none; multiply is nearest). */
@@ -816,7 +816,7 @@ private fun BlendPanel(vm: EditorViewModel) {
     }
     val black = links.firstOrNull { it.optString("id") == REMOVE_BLACK }
     val luma = links.firstOrNull { it.optString("id") == LUMA_KEY }
-    val height = 216.dp + (if (black != null) 108.dp else 0.dp) + (if (luma != null) 108.dp else 0.dp)
+    val height = 264.dp + (if (black != null) 116.dp else 0.dp) + (if (luma != null) 116.dp else 0.dp)
     PanelFrame("Splice", vm, height = height) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
