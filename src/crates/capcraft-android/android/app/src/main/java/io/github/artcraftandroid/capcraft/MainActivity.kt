@@ -1,4 +1,4 @@
-package io.github.artcraftandroid.capcraft
+﻿package io.github.artcraftandroid.capcraft
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
@@ -6,7 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
-import io.github.artcraftandroid.capcraft.ui.common.TextButton
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
 import android.net.Uri
