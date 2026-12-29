@@ -1,4 +1,4 @@
-﻿struct Params { mode: f32, span: f32, perspective: f32, pivot_x: f32, pivot_y: f32 }
+struct Params { mode: f32, span: f32, perspective: f32, pivot_x: f32, pivot_y: f32 }
 
 // A title or caption turned in 3D about its own centre. Every pixel of the
 // layer is traced back through a camera with perspective onto a card that
