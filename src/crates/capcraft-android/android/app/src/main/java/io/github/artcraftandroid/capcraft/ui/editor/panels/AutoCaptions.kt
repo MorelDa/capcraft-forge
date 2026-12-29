@@ -63,7 +63,7 @@ import org.json.JSONObject
  * extruded look (gradient face, coloured rim, outer bevel line, halo glow and cast depth) plus a
  * 3D entrance/out/loop animation, all from the 3D Logo Studio presets.
  */
-private class CaptionLook(
+internal class CaptionLook(
     val name: String,
     val color: String = "#ffffff",
     val stroke: String? = null,
@@ -119,7 +119,7 @@ private fun look3d(
 )
 
 /** The 3D caption templates, from the 3D Logo Studio text style presets. */
-private val CAPTION_3D_LOOKS = listOf(
+internal val CAPTION_3D_LOOKS = listOf(
     look3d("Lila oro", "#e7c7ff", "#a855ff", "#4b1d9e", "Bowlby One SC", stroke = "#5b21b6", outline = "#ffcb3d", glow = "#e7c7ff", cast = "#2a1259", anim = "Giro 3D"),
     look3d("Marmol oro", "#ffffff", "#f4ece0", "#ffc21a", "Abril Fatface", stroke = "#ffc21a", outline = "#8a6514", glow = "#ffd76a", cast = "#1a1305", anim = "Profundidad 3D", outlineWidth = 28),
     look3d("Plata fuego", "#eef4fb", "#c7d3e0", "#ff5a1f", "Archivo Black", stroke = "#ff5a1f", outline = "#ffffff", glow = "#ff7a2e", cast = "#1b0d08", anim = "Giro tarjeta 3D"),
@@ -353,26 +353,65 @@ private fun animateCaptions(vm: EditorViewModel, anim: Caption3DAnim): Boolean {
     return batch.length() > 0
 }
 
+/** One 3D look put on a single title clip from the text panel, with its 3D turn and keys. */
+internal fun apply3dTitle(vm: EditorViewModel, clipId: String, look: CaptionLook, style: JSONObject): JSONObject {
+    val clip = vm.clipJson(clipId) ?: return style
+    val next = JSONObject(style.toString())
+    next.put("color", look.color)
+    next.put("gradient", look.gradient ?: "")
+    if (look.stroke != null) {
+        next.put("strokeWidth", 0.006)
+        next.put("strokeColor", look.stroke)
+    } else {
+        next.put("strokeWidth", 0.0)
+    }
+    next.put("background", look.plate ?: "")
+    next.put("shadow", false)
+    look.family?.let { next.put("fontFamily", it) }
+    next.put("fontWeight", look.weight)
+    val anim = captionAnim(look.anim)
+    val dur = clip.optDouble("duration", 3.0)
+    val base = captionBase(clip)
+    val batch = JSONArray()
+    batch.put(
+        JSONObject().put("op", "updateClip").put("clipId", clipId)
+            .put("patch", JSONObject().put("text", next).put("videoEffects", captionChain(clip, look, anim, base, dur))),
+    )
+    captionAnimationOps(clip, clipId, anim, dur, batch)
+    vm.command(JSONObject().put("op", "batch").put("commands", batch), "word-art")
+    return next
+}
+
+/** Takes the 3D turn's keys off a title when a classic look takes its place. */
+internal fun clear3dTitleKeys(vm: EditorViewModel, clipId: String) {
+    val batch = JSONArray()
+    for (p in KEYED) batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clipId).put("property", p))
+    if (batch.length() > 0) vm.command(JSONObject().put("op", "batch").put("commands", batch), "word-art")
+}
+
 /**
  * Caption templates: the 3D looks from the 3D Logo Studio presets (letters, colours, bevel, glow,
  * depth and a 3D animation together), the classic looks, and the 3D animations on their own. One
- * tap puts the choice on every caption at once.
+ * tap puts the choice on every caption at once. The looks always show, so the styles can be
+ * browsed before any caption is made.
  */
 @Composable
 fun CaptionTemplatesPanel(vm: EditorViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     var chosen by remember { mutableStateOf("") }
     val any = remember(vm.timeline?.revision) { captionIds(vm).isNotEmpty() }
+    fun needCaptions() {
+        vm.message = "Primero crea subtítulos (Subtítulos > Automáticos, Escribir o Importar)"
+    }
     PanelFrame("Caption templates", vm, height = 340.dp) {
-        if (!any) {
-            Text(
-                "Crea subtítulos primero (con Subtítulos automáticos, Escribir subtítulos o un archivo) y luego elige aquí su estilo.",
-                style = Type.Small,
-                modifier = Modifier.padding(24.dp),
-            )
-            return@PanelFrame
-        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            if (!any) {
+                Text(
+                    "Aún no hay subtítulos: crea uno y toca aquí un estilo 3D para aplicarlo a todos.",
+                    style = Type.Small.copy(color = Palette.Accent),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("3D", "Clásicos", "Animación 3D").forEachIndexed { i, label ->
                     val on = tab == i
@@ -392,7 +431,7 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                             row.forEach { l ->
                                 Caption3DChip(l, chosen == l.name, Modifier.weight(1f)) {
                                     chosen = l.name
-                                    dressCaptions(vm, l)
+                                    if (any) dressCaptions(vm, l) else needCaptions()
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -403,7 +442,7 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                             row.forEach { l ->
                                 LookChip(l, chosen == l.name) {
                                     chosen = l.name
-                                    dressCaptions(vm, l)
+                                    if (any) dressCaptions(vm, l) else needCaptions()
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.size(78.dp)) }
@@ -419,7 +458,7 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                                         .border(if (on) 2.dp else 0.dp, Color.White, RoundedCornerShape(8.dp))
                                         .clickable {
                                             chosen = "anim:" + a.name
-                                            animateCaptions(vm, a)
+                                            if (any) animateCaptions(vm, a) else needCaptions()
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
