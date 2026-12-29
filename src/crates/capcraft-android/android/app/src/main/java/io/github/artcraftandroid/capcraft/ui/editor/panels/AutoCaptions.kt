@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A look for the captions about to be made: fill, outline, plate and shadow, and a face. */
+/**
+ * A look for the captions: fill, outline, plate and shadow, a face - and for the 3D templates the
+ * extruded look (gradient face, coloured rim, outer bevel line, halo glow and cast depth) plus a
+ * 3D entrance/out/loop animation, all from the 3D Logo Studio presets.
+ */
 private class CaptionLook(
     val name: String,
     val color: String = "#ffffff",
@@ -66,6 +71,18 @@ private class CaptionLook(
     val shadow: Boolean = false,
     val family: String? = null,
     val weight: Int = 700,
+    val gradient: String? = null,
+    val outline: String? = null,
+    val outlineWidth: Int = 32,
+    val glow: String? = null,
+    val glowStrength: Int = 70,
+    val glowRange: Int = 45,
+    val cast: String? = null,
+    val castDistance: Int = 16,
+    val castBlur: Int = 5,
+    val castAngle: Int = 60,
+    val threeD: Boolean = false,
+    val anim: String? = null,
 )
 
 private val CAPTION_LOOKS = listOf(
@@ -79,6 +96,201 @@ private val CAPTION_LOOKS = listOf(
     CaptionLook("Soft", shadow = true, family = "Montserrat", weight = 700),
 )
 
+/** A 3D caption look from the 3D Logo Studio palette: [light, main, shade] face, bevel line and glow. */
+private fun look3d(
+    name: String,
+    light: String,
+    main: String,
+    shade: String,
+    family: String,
+    stroke: String = shade,
+    outline: String? = main,
+    outlineWidth: Int = 34,
+    glow: String? = null,
+    glowStrength: Int = 70,
+    glowRange: Int = 45,
+    cast: String? = shade,
+    anim: String = "Giro 3D",
+    weight: Int = 400,
+) = CaptionLook(
+    name = name, color = light, gradient = main, stroke = stroke, family = family, weight = weight,
+    outline = outline, outlineWidth = outlineWidth, glow = glow, glowStrength = glowStrength, glowRange = glowRange,
+    cast = cast, castDistance = 16, castBlur = 5, castAngle = 60, threeD = true, anim = anim,
+)
+
+/** The 3D caption templates, from the 3D Logo Studio text style presets. */
+private val CAPTION_3D_LOOKS = listOf(
+    look3d("Lila oro", "#e7c7ff", "#a855ff", "#4b1d9e", "Bowlby One SC", stroke = "#5b21b6", outline = "#ffcb3d", glow = "#e7c7ff", cast = "#2a1259", anim = "Giro 3D"),
+    look3d("Marmol oro", "#ffffff", "#f4ece0", "#ffc21a", "Abril Fatface", stroke = "#ffc21a", outline = "#8a6514", glow = "#ffd76a", cast = "#1a1305", anim = "Profundidad 3D", outlineWidth = 28),
+    look3d("Plata fuego", "#eef4fb", "#c7d3e0", "#ff5a1f", "Archivo Black", stroke = "#ff5a1f", outline = "#ffffff", glow = "#ff7a2e", cast = "#1b0d08", anim = "Giro tarjeta 3D"),
+    look3d("Plata oro", "#f4f7fb", "#ffc21a", "#14161c", "Archivo Black", stroke = "#14161c", outline = "#f4f7fb", glow = "#ffd76a", cast = "#14161c", anim = "Voltereta cubo 3D"),
+    look3d("Oro rosa", "#ffe3da", "#ff9a86", "#f4f8ff", "Bowlby One SC", stroke = "#f4f8ff", outline = "#ffffff", glow = "#ffd0c2", cast = "#6b2b22", anim = "Balanceo 3D"),
+    look3d("Oro ranchero", "#ffe7a6", "#ffb81f", "#8a4a12", "Bowlby One SC", stroke = "#8a4a12", outline = "#5a2d08", glow = "#ffcf5a", cast = "#2a1404", anim = "Aparicion 3D"),
+    look3d("Rosa fiesta", "#ffd6eb", "#ff2f96", "#c4126b", "Bowlby One SC", stroke = "#c4126b", outline = "#ffffff", glow = "#ff6eb8", cast = "#4a0625", anim = "Giro 3D"),
+    look3d("Rojo noche", "#ff9aa8", "#e0102f", "#5c0614", "Archivo Black", stroke = "#5c0614", outline = "#ff5a6a", glow = "#ff2a44", cast = "#1f0106", anim = "Caida 3D"),
+    look3d("Turquesa", "#c8fff8", "#0fc9c0", "#087a78", "Archivo Black", stroke = "#087a78", outline = "#e8fffd", glow = "#2ff0e6", cast = "#032e2d", anim = "Profundidad 3D"),
+    look3d("Oro lujo", "#fff0b8", "#ffc21a", "#a0620c", "Abril Fatface", stroke = "#a0620c", outline = "#6a3d05", glow = "#ffd95a", cast = "#1c1002", anim = "Giro tarjeta 3D"),
+    look3d("Cromo", "#ffffff", "#e6eef8", "#8c99a8", "Archivo Black", stroke = "#8c99a8", outline = "#4a5563", glow = "#e6f2ff", cast = "#10151c", anim = "Volteo 3D"),
+    look3d("Neon rosa", "#ffd6ee", "#ff2e9a", "#4a0d33", "Bowlby One SC", stroke = "#4a0d33", outline = "#ff2e9a", glow = "#ff2e9a", glowStrength = 90, glowRange = 55, cast = "#2a0518", anim = "Aparicion 3D"),
+    look3d("Hielo", "#f0fbff", "#aee6ff", "#57a8dc", "Bebas Neue", stroke = "#57a8dc", outline = "#ffffff", glow = "#9be7ff", cast = "#0a3550", anim = "Caida 3D"),
+    look3d("Holografico", "#ffb3e6", "#8fe9ff", "#9a6bff", "Righteous", stroke = "#9a6bff", outline = "#ffffff", glow = "#8fe9ff", cast = "#2a145c", anim = "Balanceo 3D"),
+    look3d("Matrix", "#c7ffb8", "#39ff14", "#0a2e14", "Rubik Mono One", stroke = "#0a2e14", outline = "#0a2e14", glow = "#39ff14", glowStrength = 85, cast = "#021004", anim = "Voltereta cubo 3D"),
+    look3d("Lava", "#ffe08a", "#ff6a1f", "#2a130c", "Anton", stroke = "#2a130c", outline = "#7a1f00", glow = "#ff3d00", glowStrength = 90, cast = "#120604", anim = "Aparicion 3D"),
+    look3d("Synthwave", "#ffe66d", "#ff3ec8", "#2a1266", "Monoton", stroke = "#2a1266", outline = "#2a1266", glow = "#ff3ec8", glowStrength = 85, cast = "#0e0428", anim = "Giro continuo 3D"),
+    look3d("Neon azul", "#b8e6ff", "#1280ff", "#0a2a55", "Archivo Black", stroke = "#0a2a55", outline = "#1280ff", glow = "#1280ff", glowStrength = 90, cast = "#041226", anim = "Giro 3D"),
+    look3d("Neon verde", "#c7ffd9", "#12d95f", "#0a2e1a", "Archivo Black", stroke = "#0a2e1a", outline = "#12d95f", glow = "#12d95f", glowStrength = 90, cast = "#03140a", anim = "Giro 3D"),
+    look3d("Neon amarillo", "#fff4a8", "#ffd21f", "#3a2c05", "Anton", stroke = "#3a2c05", outline = "#ffd21f", glow = "#ffd21f", glowStrength = 90, cast = "#1a1302", anim = "Giro 3D"),
+    look3d("Zafiro", "#9bc2ff", "#1447f5", "#0a2180", "Bowlby One SC", stroke = "#0a2180", outline = "#0a2180", glow = "#4d7dff", cast = "#030a2a", anim = "Profundidad 3D"),
+    look3d("Rubi", "#ff9db0", "#e60f38", "#6e0818", "Bowlby One SC", stroke = "#6e0818", outline = "#3a020b", glow = "#ff3355", cast = "#1a0105", anim = "Giro tarjeta 3D"),
+    look3d("Esmeralda", "#9af5cc", "#0bbf76", "#066b43", "Archivo Black", stroke = "#066b43", outline = "#033d26", glow = "#1ee89a", cast = "#021f13", anim = "Balanceo 3D"),
+    look3d("Amatista", "#d5b8ff", "#7f3dff", "#4b1fb5", "Bowlby One SC", stroke = "#4b1fb5", outline = "#2a1070", glow = "#9d6bff", cast = "#150833", anim = "Giro 3D"),
+    look3d("Galaxia", "#ffb3f0", "#8f6bff", "#2a145c", "Righteous", stroke = "#2a145c", outline = "#2a145c", glow = "#b388ff", cast = "#0e0522", anim = "Flotacion 3D"),
+    look3d("Retro pop", "#ffe27a", "#ff6b3d", "#149ca3", "Bebas Neue", stroke = "#149ca3", outline = "#102a2c", glow = "#ffb347", cast = "#0b2a2c", anim = "Aparicion 3D"),
+    look3d("Navidad", "#ffe58a", "#d4142a", "#0e7a4a", "Abril Fatface", stroke = "#0e7a4a", outline = "#0e7a4a", glow = "#ffd447", cast = "#041f12", anim = "Caida 3D"),
+    look3d("Madera", "#f0d2b2", "#c98f5c", "#6b3d20", "Abril Fatface", stroke = "#6b3d20", outline = "#4a2712", cast = "#1e0f06", anim = "Volteo 3D"),
+    look3d("Oceano", "#c8fbff", "#0f97c4", "#0b5f8a", "Archivo Black", stroke = "#0b5f8a", outline = "#063a57", glow = "#3fd0ff", cast = "#021926", anim = "Profundidad 3D"),
+    look3d("Lavanda", "#ece4ff", "#a47cff", "#6244c4", "Bowlby One SC", stroke = "#6244c4", outline = "#3a247e", glow = "#c4b0ff", cast = "#150b33", anim = "Oscilacion 3D"),
+    look3d("Menta", "#e0fff5", "#4fe0b4", "#1c8a70", "Righteous", stroke = "#1c8a70", outline = "#0d5746", glow = "#7ff5d0", cast = "#04241d", anim = "Pulsacion 3D"),
+    look3d("Rojo imperial", "#ffc21a", "#e00f2e", "#7a0818", "Bowlby One SC", stroke = "#7a0818", outline = "#4a030c", glow = "#ff3b30", cast = "#1e0105", anim = "Giro tarjeta 3D"),
+    look3d("Azul electrico", "#8fe4ff", "#0f6dff", "#0a359e", "Archivo Black", stroke = "#0a359e", outline = "#051b55", glow = "#2b8cff", cast = "#030f2e", anim = "Balanceo 3D"),
+)
+
+private val ALL_CAPTION_LOOKS = CAPTION_LOOKS + CAPTION_3D_LOOKS
+
+/** The engine's title packages, set from the caption templates. */
+private const val P_WORDS = "capcraft.word-reveal"
+private const val P_OUTLINE = "capcraft.text-outline"
+private const val P_GLOW = "capcraft.text-glow"
+private const val P_SHADOW = "capcraft.text-shadow"
+private const val P_3D = "capcraft.text-3d"
+private val CAPTION_PACKAGES = setOf(P_OUTLINE, P_GLOW, P_SHADOW, "capcraft.text-curve", P_3D)
+
+/** A caption's resting placement, which the animation keys lead to and from. */
+private data class CaptionBase(val scale: Double, val x: Double, val y: Double, val rotation: Double, val opacity: Double)
+
+/** One 3D caption animation: the keys per caption and the 3D turn the engine's package adds. */
+private data class Caption3DAnim(
+    val name: String,
+    val mode: Int,
+    val ease: List<Double>,
+    val seconds: Double = 1.4,
+    val loop: Boolean = false,
+    val out: Boolean = false,
+    val keys: (CaptionBase) -> List<Triple<String, Double, Double>>,
+)
+
+private val C_SETTLE = listOf(0.16, 1.0, 0.3, 1.0)
+private val C_LEAVE = listOf(0.7, 0.0, 0.84, 0.0)
+private val C_CLASSIC = listOf(0.42, 0.0, 0.58, 1.0)
+
+private fun crun(property: String, vararg stops: Pair<Double, Double>) = stops.map { (at, v) -> Triple(property, at, v) }
+private fun creverse(of: Caption3DAnim) = { b: CaptionBase -> of.keys(b).map { (p, at, v) -> Triple(p, 1.0 - at, v) } }
+
+private val CAPTION_3D_ANIMS: List<Caption3DAnim> = run {
+    val ins = listOf(
+        Caption3DAnim("Giro 3D", 0, C_SETTLE) { b -> crun("rotation", 0.0 to b.rotation - 18, 1.0 to b.rotation) + crun("scale", 0.0 to b.scale * 0.86, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.35 to b.opacity) },
+        Caption3DAnim("Volteo 3D", 1, C_SETTLE) { b -> crun("offsetY", 0.0 to b.y + 0.12, 1.0 to b.y) + crun("scale", 0.0 to b.scale * 0.9, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.35 to b.opacity) },
+        Caption3DAnim("Giro tarjeta 3D", 2, C_SETTLE) { b -> crun("rotation", 0.0 to b.rotation - 24, 0.6 to b.rotation + 3, 1.0 to b.rotation) + crun("scale", 0.0 to b.scale * 0.78, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.25 to b.opacity) },
+        Caption3DAnim("Voltereta cubo 3D", 3, C_SETTLE) { b -> crun("rotation", 0.0 to b.rotation - 80, 1.0 to b.rotation) + crun("offsetX", 0.0 to b.x - 0.08, 1.0 to b.x) + crun("scale", 0.0 to b.scale * 0.88, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.3 to b.opacity) },
+        Caption3DAnim("Profundidad 3D", 4, C_SETTLE) { b -> crun("scale", 0.0 to b.scale * 0.3, 0.72 to b.scale * 1.05, 1.0 to b.scale) + crun("offsetY", 0.0 to b.y - 0.04, 0.72 to b.y + 0.008, 1.0 to b.y) + crun("opacity", 0.0 to 0.0, 0.5 to b.opacity) },
+        Caption3DAnim("Balanceo 3D", 5, C_SETTLE) { b -> crun("rotation", 0.0 to b.rotation - 32, 0.62 to b.rotation + 4, 1.0 to b.rotation) + crun("offsetX", 0.0 to b.x - 0.12, 1.0 to b.x) + crun("scale", 0.0 to b.scale * 0.9, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.4 to b.opacity) },
+        Caption3DAnim("Aparicion 3D", 6, C_SETTLE) { b -> crun("scale", 0.0 to b.scale * 0.35, 0.58 to b.scale * 1.14, 0.8 to b.scale * 0.97, 1.0 to b.scale) + crun("opacity", 0.0 to 0.0, 0.22 to b.opacity) },
+        Caption3DAnim("Caida 3D", 7, C_SETTLE) { b -> crun("offsetY", 0.0 to b.y - 0.55, 0.68 to b.y + 0.04, 0.85 to b.y - 0.015, 1.0 to b.y) + crun("rotation", 0.0 to b.rotation - 38, 0.7 to b.rotation + 6, 1.0 to b.rotation) + crun("opacity", 0.0 to 0.0, 0.32 to b.opacity) },
+        Caption3DAnim("Flotacion 3D", 18, C_CLASSIC, seconds = 1.4, loop = true) { b -> crun("offsetY", 0.0 to b.y, 0.25 to b.y - 0.022, 0.5 to b.y, 0.75 to b.y + 0.022, 1.0 to b.y) },
+        Caption3DAnim("Oscilacion 3D", 19, C_CLASSIC, seconds = 1.4, loop = true) { b -> crun("rotation", 0.0 to b.rotation, 0.25 to b.rotation - 5, 0.5 to b.rotation, 0.75 to b.rotation + 5, 1.0 to b.rotation) },
+        Caption3DAnim("Pulsacion 3D", 20, C_CLASSIC, seconds = 1.2, loop = true) { b -> crun("scale", 0.0 to b.scale, 0.5 to b.scale * 1.06, 1.0 to b.scale) },
+        Caption3DAnim("Giro continuo 3D", 16, C_CLASSIC, seconds = 1.8, loop = true) { _ -> emptyList() },
+        Caption3DAnim("Giro vertical 3D", 17, C_CLASSIC, seconds = 1.8, loop = true) { _ -> emptyList() },
+    )
+    fun out(name: String, mode: Int, of: String): Caption3DAnim {
+        val base = ins.first { it.name == of }
+        return Caption3DAnim(name, mode, C_LEAVE, out = true, keys = creverse(base))
+    }
+    ins + listOf(
+        out("Salida giro 3D", 8, "Giro 3D"),
+        out("Salida volteo 3D", 9, "Volteo 3D"),
+        out("Salida tarjeta 3D", 10, "Giro tarjeta 3D"),
+        out("Salida cubo 3D", 11, "Voltereta cubo 3D"),
+        out("Salida profundidad 3D", 12, "Profundidad 3D"),
+        out("Salida balanceo 3D", 13, "Balanceo 3D"),
+        out("Salida aparicion 3D", 14, "Aparicion 3D"),
+        out("Salida caida 3D", 15, "Caida 3D"),
+    )
+}
+
+private fun captionAnim(name: String?): Caption3DAnim =
+    CAPTION_3D_ANIMS.firstOrNull { it.name == name } ?: CAPTION_3D_ANIMS.first()
+
+private fun captionBase(clip: JSONObject) = CaptionBase(
+    clip.optDouble("scale", 1.0), clip.optDouble("offsetX", 0.0), clip.optDouble("offsetY", 0.0),
+    clip.optDouble("rotation", 0.0), clip.optDouble("opacity", 1.0),
+)
+
+/** A `#rrggbb` colour as the engine's packages pack it. */
+private fun packColour(hex: String): Double =
+    runCatching { ((android.graphics.Color.parseColor(hex).toLong() and 0xFFFFFF) shl 8 or 0xFF).toDouble() }.getOrDefault(255.0)
+
+private fun animSpanSec(anim: Caption3DAnim, duration: Double): Double {
+    val dur = duration.coerceAtLeast(0.1)
+    return if (anim.loop) {
+        val rounds = (dur / anim.seconds.coerceAtLeast(0.2)).toInt().coerceIn(1, 60).coerceAtLeast(1)
+        dur / rounds
+    } else kotlin.math.min(0.45, dur * 0.55)
+}
+
+/** The caption's effect chain with [look]'s style packages, any 3D turn last, other packages kept. */
+private fun captionChain(clip: JSONObject, look: CaptionLook, anim: Caption3DAnim?, base: CaptionBase, duration: Double): JSONArray {
+    val old = clip.optJSONArray("videoEffects") ?: JSONArray()
+    val words = JSONArray()
+    val rest = JSONArray()
+    for (i in 0 until old.length()) {
+        val link = old.getJSONObject(i)
+        val id = link.optString("id")
+        if (id in CAPTION_PACKAGES) continue
+        if (id == P_WORDS) words.put(link) else rest.put(link)
+    }
+    val next = JSONArray()
+    for (i in 0 until words.length()) next.put(words.get(i))
+    if (look.outline != null) next.put(JSONObject().put("id", P_OUTLINE).put("params", JSONObject().put("color", packColour(look.outline)).put("width", look.outlineWidth)))
+    if (look.glow != null) next.put(JSONObject().put("id", P_GLOW).put("params", JSONObject().put("color", packColour(look.glow)).put("strength", look.glowStrength).put("range", look.glowRange)))
+    if (look.cast != null) next.put(JSONObject().put("id", P_SHADOW).put("params", JSONObject().put("color", packColour(look.cast)).put("opacity", 82).put("blur", look.castBlur).put("distance", look.castDistance).put("angle", look.castAngle)))
+    for (i in 0 until rest.length()) next.put(rest.get(i))
+    if (look.threeD && anim != null) {
+        next.put(
+            JSONObject().put("id", P_3D).put(
+                "params",
+                JSONObject().put("mode", anim.mode).put("span", animSpanSec(anim, duration)).put("perspective", 100)
+                    .put("pivot_x", (0.5 + base.x).coerceIn(0.05, 0.95)).put("pivot_y", (0.5 + base.y).coerceIn(0.05, 0.95)),
+            ),
+        )
+    }
+    return next
+}
+
+private val KEYED = listOf("opacity", "scale", "offsetX", "offsetY", "rotation", "stretchX", "stretchY")
+
+/** Keys for [anim] on the caption [id]: cleared first, then an in, an out or loops across the clip. */
+private fun captionAnimationOps(clip: JSONObject, clipId: String, anim: Caption3DAnim, duration: Double, batch: JSONArray) {
+    for (p in KEYED) batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clipId).put("property", p))
+    val base = captionBase(clip)
+    val dur = duration.coerceAtLeast(0.1)
+    fun lay(from: Double, span: Double) {
+        anim.keys(base).forEach { (property, at, value) ->
+            batch.put(
+                JSONObject().put("op", "setClipKey").put("clipId", clipId).put("property", property)
+                    .put("at", (from + at * span).coerceIn(0.0, 1.0)).put("value", value).put("ease", JSONArray(anim.ease)),
+            )
+        }
+    }
+    if (anim.loop) {
+        val rounds = (dur / anim.seconds.coerceAtLeast(0.2)).toInt().coerceIn(1, 60).coerceAtLeast(1)
+        for (i in 0 until rounds) lay(i.toDouble() / rounds, 1.0 / rounds)
+    } else {
+        val span = (animSpanSec(anim, dur) / dur).coerceIn(0.02, 1.0)
+        if (anim.out) lay(1.0 - span, span) else lay(0.0, span)
+    }
+}
+
 /** The timeline's captions, as Auto captions and the caption files keep their ids. */
 private fun captionIds(vm: EditorViewModel): List<String> =
     runCatching { vm.session?.extra("capcraftCaptions")?.takeIf { it.isNotBlank() }?.let(::JSONArray) }.getOrNull()
@@ -89,11 +301,16 @@ private fun captionIds(vm: EditorViewModel): List<String> =
 /** [look] put on every caption, in one step; true when there were any. */
 private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean {
     val batch = JSONArray()
+    val anim = if (look.threeD) captionAnim(look.anim) else null
     captionIds(vm).forEach { id ->
-        val text = vm.clipJson(id)?.optJSONObject("text") ?: return@forEach
+        val clip = vm.clipJson(id) ?: return@forEach
+        val text = clip.optJSONObject("text") ?: return@forEach
+        val dur = clip.optDouble("duration", 1.0)
+        val base = captionBase(clip)
         text.put("color", look.color)
+        text.put("gradient", look.gradient ?: "")
         if (look.stroke != null) {
-            text.put("strokeWidth", 0.004)
+            text.put("strokeWidth", if (look.threeD) 0.006 else 0.004)
             text.put("strokeColor", look.stroke)
         } else {
             text.put("strokeWidth", 0.0)
@@ -102,42 +319,154 @@ private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean {
         text.put("shadow", look.shadow)
         look.family?.let { text.put("fontFamily", it) }
         text.put("fontWeight", look.weight)
-        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", JSONObject().put("text", text)))
+        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", JSONObject().put("text", text).put("videoEffects", captionChain(clip, look, anim, base, dur))))
+        if (anim != null) captionAnimationOps(clip, id, anim, dur, batch) else for (p in KEYED) batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", id).put("property", p))
+    }
+    if (batch.length() > 0) vm.edit { applyBatch(batch.toString()) }
+    return batch.length() > 0
+}
+
+/** [anim] put on every caption whatever its look, keeping the look's fill and effect packages. */
+private fun animateCaptions(vm: EditorViewModel, anim: Caption3DAnim): Boolean {
+    val batch = JSONArray()
+    captionIds(vm).forEach { id ->
+        val clip = vm.clipJson(id) ?: return@forEach
+        val dur = clip.optDouble("duration", 1.0)
+        val base = captionBase(clip)
+        val old = clip.optJSONArray("videoEffects") ?: JSONArray()
+        val next = JSONArray()
+        for (i in 0 until old.length()) {
+            val link = old.getJSONObject(i)
+            if (link.optString("id") != P_3D) next.put(link)
+        }
+        next.put(
+            JSONObject().put("id", P_3D).put(
+                "params",
+                JSONObject().put("mode", anim.mode).put("span", animSpanSec(anim, dur)).put("perspective", 100)
+                    .put("pivot_x", (0.5 + base.x).coerceIn(0.05, 0.95)).put("pivot_y", (0.5 + base.y).coerceIn(0.05, 0.95)),
+            ),
+        )
+        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", JSONObject().put("videoEffects", next)))
+        captionAnimationOps(clip, id, anim, dur, batch)
     }
     if (batch.length() > 0) vm.edit { applyBatch(batch.toString()) }
     return batch.length() > 0
 }
 
 /**
- * Caption templates: our looks for captions, four across, one tap putting a look on every caption
- * at once, as the reference's Captions group offers its own.
+ * Caption templates: the 3D looks from the 3D Logo Studio presets (letters, colours, bevel, glow,
+ * depth and a 3D animation together), the classic looks, and the 3D animations on their own. One
+ * tap puts the choice on every caption at once.
  */
 @Composable
 fun CaptionTemplatesPanel(vm: EditorViewModel) {
-    var chosen by remember { mutableIntStateOf(-1) }
+    var tab by remember { mutableIntStateOf(0) }
+    var chosen by remember { mutableStateOf("") }
     val any = remember(vm.timeline?.revision) { captionIds(vm).isNotEmpty() }
-    PanelFrame("Caption templates", vm, height = 260.dp) {
+    PanelFrame("Caption templates", vm, height = 340.dp) {
         if (!any) {
             Text(
-                "Make captions first - with Auto captions, Enter captions or a caption file - then give them all a look here.",
+                "Crea subtítulos primero (con Subtítulos automáticos, Escribir subtítulos o un archivo) y luego elige aquí su estilo.",
                 style = Type.Small,
                 modifier = Modifier.padding(24.dp),
             )
             return@PanelFrame
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CAPTION_LOOKS.chunked(4).forEachIndexed { row, looks ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    looks.forEachIndexed { i, l ->
-                        val index = row * 4 + i
-                        LookChip(l, index == chosen) {
-                            chosen = index
-                            dressCaptions(vm, l)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("3D", "Clásicos", "Animación 3D").forEachIndexed { i, label ->
+                    val on = tab == i
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Palette.Accent else Color(0xFF3A3A3A))
+                            .clickable { tab = i }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) { Text(label, style = Type.Small.copy(color = if (on) Palette.OnAccent else Palette.Text, fontWeight = FontWeight.Bold)) }
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (tab) {
+                    0 -> CAPTION_3D_LOOKS.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { l ->
+                                Caption3DChip(l, chosen == l.name, Modifier.weight(1f)) {
+                                    chosen = l.name
+                                    dressCaptions(vm, l)
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    1 -> CAPTION_LOOKS.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            row.forEach { l ->
+                                LookChip(l, chosen == l.name) {
+                                    chosen = l.name
+                                    dressCaptions(vm, l)
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.size(78.dp)) }
+                        }
+                    }
+                    else -> CAPTION_3D_ANIMS.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { a ->
+                                val on = chosen == "anim:" + a.name
+                                Box(
+                                    Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(if (on) Palette.Accent else Color(0xFF3A3A3A))
+                                        .border(if (on) 2.dp else 0.dp, Color.White, RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            chosen = "anim:" + a.name
+                                            animateCaptions(vm, a)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(a.name, style = Type.Small.copy(color = if (on) Palette.OnAccent else Palette.Text, fontWeight = FontWeight.Bold), maxLines = 2)
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
         }
+    }
+}
+
+/** A 3D template's tile: "Aa" in the look's gradient, rim, outline and glow, with its name under. */
+@Composable
+private fun Caption3DChip(l: CaptionLook, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val faces = rememberFontFaces().toMap()
+    val face = l.family?.let { faces[it] }
+    val top = runCatching { Color(android.graphics.Color.parseColor(l.color)) }.getOrDefault(Color.White)
+    val bottom = runCatching { Color(android.graphics.Color.parseColor(l.gradient ?: l.color)) }.getOrDefault(top)
+    val stroke = l.stroke?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrDefault(Color.Black) }
+    val outline = l.outline?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrDefault(Color.White) }
+    val glow = l.glow?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrDefault(Color.White) }
+    Column(
+        modifier.height(84.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+            .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.height(42.dp), contentAlignment = Alignment.Center) {
+            val base = Type.BodyStrong.copy(fontSize = 22.sp, fontFamily = face, fontWeight = FontWeight(l.weight))
+            if (glow != null) {
+                Text("Aa", style = base.copy(color = glow.copy(alpha = 0.85f), shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 16f)))
+            }
+            if (outline != null) {
+                Text("Aa", style = base.copy(color = outline, drawStyle = Stroke(width = 10f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
+            }
+            if (stroke != null) {
+                Text("Aa", style = base.copy(color = stroke, drawStyle = Stroke(width = 5f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
+            }
+            Text("Aa", style = base.copy(brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom))))
+        }
+        Text(l.name, style = Type.Tiny.copy(color = Palette.Text), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 3.dp))
     }
 }
 
@@ -180,7 +509,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
 
     /** The chosen look put on every caption the timeline lists. */
     fun dress() {
-        if (look != 0) dressCaptions(vm, CAPTION_LOOKS[look])
+        if (look != 0) ALL_CAPTION_LOOKS.getOrNull(look)?.let { dressCaptions(vm, it) }
     }
 
     val listener = remember {
@@ -304,7 +633,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CAPTION_LOOKS.forEachIndexed { i, l -> LookChip(l, i == look) { look = i } }
+                    ALL_CAPTION_LOOKS.forEachIndexed { i, l -> LookChip(l, i == look) { look = i } }
                 }
             }
             if (!lyrics && models.getOrNull(model)?.id?.endsWith(".en") == false) {
@@ -409,6 +738,25 @@ private fun LookChip(l: CaptionLook, selected: Boolean, onClick: () -> Unit) {
             return@Box
         }
         val colour = runCatching { Color(android.graphics.Color.parseColor(l.color)) }.getOrDefault(Color.White)
+        if (l.gradient != null) {
+            val bottom = runCatching { Color(android.graphics.Color.parseColor(l.gradient)) }.getOrDefault(colour)
+            val outline = l.outline?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrDefault(Color.White) }
+            val glow = l.glow?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrDefault(Color.White) }
+            val base = Type.BodyStrong.copy(fontSize = 24.sp, fontWeight = FontWeight(l.weight), fontFamily = l.family?.let { faces[it] })
+            if (glow != null) {
+                Text("Aa", style = base.copy(color = glow.copy(alpha = 0.85f), shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 16f)))
+            }
+            if (outline != null) {
+                Text("Aa", style = base.copy(color = outline, drawStyle = Stroke(width = 8f)))
+            }
+            if (l.stroke != null) {
+                val sc = runCatching { Color(android.graphics.Color.parseColor(l.stroke)) }.getOrDefault(Color.Black)
+                Text("Aa", style = base.copy(color = sc, drawStyle = Stroke(width = 4f)))
+            }
+            Text("Aa", style = base.copy(brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(colour, bottom))))
+            Text(l.name, style = Type.Tiny.copy(color = Palette.Text, fontSize = 9.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 2.dp))
+            return@Box
+        }
         Box(
             Modifier.clip(RoundedCornerShape(3.dp)).background(l.plate?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: Color.Transparent)
                 .padding(horizontal = 4.dp, vertical = 1.dp),
