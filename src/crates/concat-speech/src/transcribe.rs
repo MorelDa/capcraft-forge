@@ -1118,6 +1118,16 @@ impl Transcriber {
     ) -> Result<Vec<Segment>, String> {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
+        let started = std::time::Instant::now();
+        log::info!(
+            "transcribe: start model={} path={} source_start={:.2}s window={:.2}s language={:?} translate={}",
+            request.model_id,
+            request.path,
+            request.source_start,
+            request.window,
+            request.language,
+            request.translate
+        );
 
         let model_path = model_file(dirs, &request.model_id)?;
         if !model_path.is_file() {
@@ -1154,6 +1164,12 @@ impl Transcriber {
         )
         .map_err(|error| error.to_string())?;
         let samples = decoder.collect_f32().map_err(|error| error.to_string())?;
+        log::info!(
+            "transcribe: decoded {} samples ({:.1}s) in {:.1}s",
+            samples.len(),
+            samples.len() as f64 / f64::from(SAMPLE_RATE),
+            started.elapsed().as_secs_f64()
+        );
         if samples.is_empty() {
             return Err("nothing to transcribe: the clip has no audio".to_owned());
         }
@@ -1176,6 +1192,12 @@ impl Transcriber {
         // throughout has nothing to caption: whisper given silence alone is
         // where "thanks for watching" came from.
         let (reel, speech) = hear(&samples, speech_spans(dirs, &samples, threads), recipe);
+        log::info!(
+            "transcribe: {} speech span(s), reel {:.1}s, at {:.1}s",
+            speech.len(),
+            reel.seconds(),
+            started.elapsed().as_secs_f64()
+        );
         if reel.samples.is_empty() {
             return Ok(Vec::new());
         }
@@ -1187,6 +1209,7 @@ impl Transcriber {
             .model
             .lock()
             .map_err(|_| "transcriber state poisoned".to_owned())?;
+        let mut newly_loaded = false;
         if loaded
             .as_ref()
             .is_none_or(|model| model.id != request.model_id || model.gpu != gpu)
@@ -1194,15 +1217,36 @@ impl Transcriber {
             // Load before overwriting: a failed load keeps the old model.
             progress(JobStage::Loading);
             cpu_backend()?;
+            log::info!(
+                "transcribe: loading model {} from {} (gpu={gpu}, threads={threads})",
+                request.model_id,
+                model_path.display()
+            );
+            let loaded_at = std::time::Instant::now();
             let mut context_params = WhisperContextParameters::default();
             context_params.use_gpu(gpu);
             let context = WhisperContext::new_with_params(&model_path, context_params)
-                .map_err(|error| format!("could not load the model: {error}"))?;
+                .map_err(|error| {
+                    log::warn!("transcribe: model {} did not load: {error}", request.model_id);
+                    format!("could not load the model: {error}")
+                })?;
             *loaded = Some(LoadedModel {
                 id: request.model_id.clone(),
                 gpu,
                 context,
             });
+            newly_loaded = true;
+            log::info!(
+                "transcribe: model {} loaded in {:.1}s",
+                request.model_id,
+                loaded_at.elapsed().as_secs_f64()
+            );
+        }
+        if !newly_loaded {
+            log::info!(
+                "transcribe: model {} already loaded (gpu={gpu})",
+                request.model_id
+            );
         }
         let context = &loaded.as_ref().expect("model loaded above").context;
         let mut state = context
@@ -1302,6 +1346,10 @@ impl Transcriber {
             });
         });
 
+        log::info!(
+            "transcribe: whisper running, language={language}, threads={threads}, at {:.1}s",
+            started.elapsed().as_secs_f64()
+        );
         let run = state.full(params, &reel.samples);
 
         // An abort ends whisper's run as an error of its own - "failed to
@@ -1309,13 +1357,25 @@ impl Transcriber {
         // told transcription failed when they had stopped it (#388).
         if let Err(error) = run {
             if cancel.load(Ordering::Relaxed) {
+                log::info!(
+                    "transcribe: cancelled after {:.1}s",
+                    started.elapsed().as_secs_f64()
+                );
                 return Err("transcription cancelled".to_owned());
             }
+            log::warn!(
+                "transcribe: failed after {:.1}s: {error}",
+                started.elapsed().as_secs_f64()
+            );
             return Err(format!("transcription failed: {error}"));
         }
         if cancel.load(Ordering::Relaxed) {
             return Err("transcription cancelled".to_owned());
         }
+        log::info!(
+            "transcribe: whisper finished in {:.1}s; reading segments",
+            started.elapsed().as_secs_f64()
+        );
 
         let eot = context.token_eot();
         let lines = state.as_iter().filter_map(|segment| {
@@ -1354,11 +1414,17 @@ impl Transcriber {
             Some(kept)
         });
         let lines: Vec<Segment> = lines.collect();
-        Ok(if recipe.prune {
+        let lines = if recipe.prune {
             drop_repeats(lines)
         } else {
             lines
-        })
+        };
+        log::info!(
+            "transcribe: {} segment(s) in {:.1}s total",
+            lines.len(),
+            started.elapsed().as_secs_f64()
+        );
+        Ok(lines)
     }
     /// Asks the running transcription to stop at its next check.
     pub fn cancel(&self) {

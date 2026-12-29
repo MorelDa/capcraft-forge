@@ -36,9 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.BundledModels
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -155,7 +157,8 @@ internal val CAPTION_3D_LOOKS = listOf(
     look3d("Azul electrico", "#8fe4ff", "#0f6dff", "#0a359e", "Archivo Black", stroke = "#0a359e", outline = "#051b55", glow = "#2b8cff", cast = "#030f2e", anim = "Balanceo 3D"),
 )
 
-private val ALL_CAPTION_LOOKS = CAPTION_LOOKS + CAPTION_3D_LOOKS
+/** Default first, then the 3D look gallery (so it is on screen at once), then the other classic looks. */
+private val ALL_CAPTION_LOOKS = listOf(CAPTION_LOOKS[0]) + CAPTION_3D_LOOKS + CAPTION_LOOKS.drop(1)
 
 /** The engine's title packages, set from the caption templates. */
 private const val P_WORDS = "capcraft.word-reveal"
@@ -295,7 +298,8 @@ private fun captionAnimationOps(clip: JSONObject, clipId: String, anim: Caption3
 private fun captionIds(vm: EditorViewModel): List<String> =
     runCatching { vm.session?.extra("capcraftCaptions")?.takeIf { it.isNotBlank() }?.let(::JSONArray) }.getOrNull()
         ?.let { ids -> (0 until ids.length()).map { ids.optString(it) } }
-        ?.filter { vm.clipJson(it) != null }
+        // captions are always text clips: never touch a video, image or audio clip by id
+        ?.filter { vm.clip(it)?.kind == "text" && vm.clipJson(it) != null }
         .orEmpty()
 
 /** [look] put on every caption, in one step; true when there were any. */
@@ -304,6 +308,7 @@ private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean {
     val anim = if (look.threeD) captionAnim(look.anim) else null
     captionIds(vm).forEach { id ->
         val clip = vm.clipJson(id) ?: return@forEach
+        if (vm.clip(id)?.kind != "text") return@forEach
         val text = clip.optJSONObject("text") ?: return@forEach
         val dur = clip.optDouble("duration", 1.0)
         val base = captionBase(clip)
@@ -331,6 +336,7 @@ private fun animateCaptions(vm: EditorViewModel, anim: Caption3DAnim): Boolean {
     val batch = JSONArray()
     captionIds(vm).forEach { id ->
         val clip = vm.clipJson(id) ?: return@forEach
+        if (vm.clip(id)?.kind != "text") return@forEach
         val dur = clip.optDouble("duration", 1.0)
         val base = captionBase(clip)
         val old = clip.optJSONArray("videoEffects") ?: JSONArray()
@@ -353,42 +359,6 @@ private fun animateCaptions(vm: EditorViewModel, anim: Caption3DAnim): Boolean {
     return batch.length() > 0
 }
 
-/** One 3D look put on a single title clip from the text panel, with its 3D turn and keys. */
-internal fun apply3dTitle(vm: EditorViewModel, clipId: String, look: CaptionLook, style: JSONObject): JSONObject {
-    val clip = vm.clipJson(clipId) ?: return style
-    val next = JSONObject(style.toString())
-    next.put("color", look.color)
-    next.put("gradient", look.gradient ?: "")
-    if (look.stroke != null) {
-        next.put("strokeWidth", 0.006)
-        next.put("strokeColor", look.stroke)
-    } else {
-        next.put("strokeWidth", 0.0)
-    }
-    next.put("background", look.plate ?: "")
-    next.put("shadow", false)
-    look.family?.let { next.put("fontFamily", it) }
-    next.put("fontWeight", look.weight)
-    val anim = captionAnim(look.anim)
-    val dur = clip.optDouble("duration", 3.0)
-    val base = captionBase(clip)
-    val batch = JSONArray()
-    batch.put(
-        JSONObject().put("op", "updateClip").put("clipId", clipId)
-            .put("patch", JSONObject().put("text", next).put("videoEffects", captionChain(clip, look, anim, base, dur))),
-    )
-    captionAnimationOps(clip, clipId, anim, dur, batch)
-    vm.command(JSONObject().put("op", "batch").put("commands", batch), "word-art")
-    return next
-}
-
-/** Takes the 3D turn's keys off a title when a classic look takes its place. */
-internal fun clear3dTitleKeys(vm: EditorViewModel, clipId: String) {
-    val batch = JSONArray()
-    for (p in KEYED) batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clipId).put("property", p))
-    if (batch.length() > 0) vm.command(JSONObject().put("op", "batch").put("commands", batch), "word-art")
-}
-
 /**
  * Caption templates: the 3D looks from the 3D Logo Studio presets (letters, colours, bevel, glow,
  * depth and a 3D animation together), the classic looks, and the 3D animations on their own. One
@@ -403,7 +373,7 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
     fun needCaptions() {
         vm.message = "Primero crea subtítulos (Subtítulos > Automáticos, Escribir o Importar)"
     }
-    PanelFrame("Caption templates", vm, height = 340.dp) {
+    PanelFrame("Plantillas de subtítulos", vm, height = 340.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             if (!any) {
                 Text(
@@ -431,7 +401,9 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                             row.forEach { l ->
                                 Caption3DChip(l, chosen == l.name, Modifier.weight(1f)) {
                                     chosen = l.name
-                                    if (any) dressCaptions(vm, l) else needCaptions()
+                                    if (any) {
+                                        if (dressCaptions(vm, l)) vm.message = "Estilo 3D: ${l.name}"
+                                    } else needCaptions()
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -442,7 +414,9 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                             row.forEach { l ->
                                 LookChip(l, chosen == l.name) {
                                     chosen = l.name
-                                    if (any) dressCaptions(vm, l) else needCaptions()
+                                    if (any) {
+                                        if (dressCaptions(vm, l)) vm.message = "Estilo: ${l.name}"
+                                    } else needCaptions()
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.size(78.dp)) }
@@ -511,9 +485,9 @@ private fun Caption3DChip(l: CaptionLook, selected: Boolean, modifier: Modifier 
 
 /** The language a caption model hears, as the sheet names it. */
 private fun languageOf(m: SpeechModel): String = when (m.id) {
-    "tiny" -> "Auto detect (fast)"
-    "base" -> "Auto detect"
-    "base.en" -> "English"
+    "tiny" -> "Detección automática (rápida)"
+    "base" -> "Detección automática"
+    "base.en" -> "Inglés"
     else -> m.label
 }
 
@@ -526,6 +500,7 @@ private fun languageOf(m: SpeechModel): String = when (m.id) {
 @Composable
 fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var models by remember { mutableStateOf<List<SpeechModel>>(emptyList()) }
     var model by remember { mutableIntStateOf(0) }
     var choosing by remember { mutableStateOf(false) }
@@ -540,7 +515,10 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     var english by remember { mutableStateOf(false) }
 
     LaunchedEffect(refresh) {
+        val app = context.applicationContext
         models = withContext(Threads.thumbnails) {
+            // the tiny model ships inside the app, so captions work offline and at once
+            runCatching { BundledModels.ensure(app) }
             runCatching { captionModels().filter { it.id == "tiny" || it.id == "base" || it.id == "base.en" } }.getOrDefault(emptyList())
         }
     }
@@ -556,13 +534,13 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             override fun onProgress(fraction: Float, stage: String) {
                 scope.launch(Dispatchers.Main) {
                     val label = when (stage) {
-                        "download" -> "Downloading"
-                        "unpack" -> "Unpacking"
-                        "read" -> "Reading the sound"
-                        "load" -> "Loading"
+                        "download" -> "Descargando"
+                        "unpack" -> "Desempaquetando"
+                        "read" -> "Leyendo el audio"
+                        "load" -> "Cargando"
                         // lyrics: the voice parted from the music before it is heard
-                        "work" -> "Separating the voice"
-                        else -> "Recognizing"
+                        "work" -> "Reconociendo"
+                        else -> "Reconociendo"
                     }
                     job = label to fraction
                 }
@@ -575,7 +553,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                         vm.applyView(result)
                         dress()
                         vm.panel = null
-                        vm.message = "Captions added"
+                        vm.message = "Subtítulos añadidos"
                     } else {
                         then = true
                         refresh++
@@ -595,12 +573,12 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     fun generate() {
         val m = models.getOrNull(model) ?: return
         if (!m.downloaded) {
-            job = "Downloading" to 0f
+            job = "Descargando" to 0f
             runCatching { downloadSpeechModel(m.id, m.family, listener) }.onFailure { job = null; vm.message = it.userMessage }
             return
         }
         val s = vm.session ?: return
-        job = "Reading the sound" to 0f
+        job = "Leyendo el audio" to 0f
         scope.launch(Threads.commands) {
             runCatching {
                 if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener)
@@ -630,7 +608,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 .navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 14.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
-                Text(if (lyrics) "Auto lyrics" else "Auto captions", style = Type.BodyStrong.copy(fontSize = 17.sp, color = Palette.Text))
+                Text(if (lyrics) "Letras automáticas" else "Subtítulos automáticos", style = Type.BodyStrong.copy(fontSize = 17.sp, color = Palette.Text))
                 Box(
                     Modifier.align(Alignment.CenterEnd).size(40.dp).clickable {
                         if (job != null) runCatching { cancelSpeech() }
@@ -640,12 +618,12 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 ) { Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close") }
             }
             Card {
-                SheetRow(LucideIcons.ScanText, "Generate from", "All sound", chevron = false) {}
+                SheetRow(LucideIcons.ScanText, "Generar desde", "Todo el audio", chevron = false) {}
             }
             Spacer(Modifier.height(12.dp))
             Card {
                 val m = models.getOrNull(model)
-                SheetRow(LucideIcons.Languages, "Spoken language", m?.let(::languageOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing }
+                SheetRow(LucideIcons.Languages, "Idioma hablado", m?.let(::languageOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing }
                 if (choosing) {
                     models.forEachIndexed { i, option ->
                         Row(
@@ -666,13 +644,24 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(LucideIcons.Captions, Palette.Text, size = 20.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text("Style", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text))
+                    Text("Estilo", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text))
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ALL_CAPTION_LOOKS.forEachIndexed { i, l -> LookChip(l, i == look) { look = i } }
+                    ALL_CAPTION_LOOKS.forEachIndexed { i, l ->
+                        val is3d = i in 1..CAPTION_3D_LOOKS.size
+                        val pick = {
+                            look = i
+                            if (i != 0 && existing > 0) {
+                                if (dressCaptions(vm, l)) vm.message = if (l.threeD) "Estilo 3D: ${l.name}" else "Estilo: ${l.name}"
+                            }
+                        }
+                        if (is3d) Caption3DChip(l, i == look, Modifier.width(80.dp)) { pick() }
+                        else LookChip(l, i == look) { pick() }
+                    }
                 }
             }
             if (!lyrics && models.getOrNull(model)?.id?.endsWith(".en") == false) {
@@ -688,7 +677,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     ) {
                         Glyph(LucideIcons.Languages, Palette.Text, size = 20.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("Add English translation", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
+                        Text("Añadir traducción al inglés", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
                         Switch(english)
                     }
                 }
@@ -702,7 +691,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     ) {
                         Glyph(LucideIcons.Replace, Palette.Text, size = 20.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("Replace current captions", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
+                        Text("Reemplazar subtítulos actuales", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
                         Switch(replace)
                     }
                 }
@@ -722,15 +711,15 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 Text(
                     when {
                         running != null -> "${running.first} ${(running.second * 100).toInt()}%"
-                        m != null && !m.downloaded -> "Download and generate (${mb(m.sizeBytes)})"
-                        else -> "Generate"
+                        m != null && !m.downloaded -> "Descargar y generar (${mb(m.sizeBytes)})"
+                        else -> "Generar"
                     },
                     style = Type.BodyStrong.copy(fontSize = 16.sp, color = if (running == null) Palette.OnAccent else Palette.Text),
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (running != null) "Tap the cross to stop" else "Made on this phone; nothing is uploaded.",
+                if (running != null) "Toca la X para detener" else "Hecho en este teléfono; nada se sube a internet.",
                 style = Type.Tiny.copy(color = Palette.TextSecondary),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )

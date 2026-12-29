@@ -492,7 +492,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                         }
                     }
                     3 -> StylesTab(vm, id, style, ::change) { words -> text = words }
-                    4 -> WordArtTab(vm, id, style, ::change) { next -> style = next }
+                    4 -> WordArtTab(vm, id, style, ::change)
                     5 -> {
                         val made = id
                         if (made == null) {
@@ -755,13 +755,8 @@ private class WordArt(
     val signature: String get() = listOf(gradient?.first ?: fill, stroke, gradient?.second, outline, glow, shadow).joinToString("|") { it.orEmpty().lowercase() }
 }
 
-/** The kinds the Effects tab sorts its looks into: the 3D studio looks first, then the classic ones. */
-private val WORD_ART_KINDS = listOf("3D", "Trending", "Glow", "Outline", "Gradient", "Comic")
-
-/** The 3D look's signature as [wornSignature] compares it: face, outline, bevel, glow and cast. */
-private fun signature3d(look: CaptionLook): String =
-    listOf(look.color, look.stroke.orEmpty(), look.gradient.orEmpty(), look.outline.orEmpty(), look.glow.orEmpty(), look.cast.orEmpty())
-        .joinToString("|").lowercase()
+/** The kinds the Effects tab sorts the classic looks into; the first shows them all. */
+private val WORD_ART_KINDS = listOf("Trending", "Glow", "Outline", "Gradient", "Comic")
 
 private val WORD_ART = listOf(
     WordArt("Outline", "Outline", stroke = "#000000"),
@@ -805,7 +800,7 @@ private fun wornSignature(vm: EditorViewModel, clipId: String, style: JSONObject
  * The text panel's Effects tab as the reference lays it out: the kinds over a grid of word-art
  * looks, each tile the word drawn in it; a tap puts it on the title (its fill and outline, and its
  * gradient, outer line, glow and shadow) in one step, None takes them all off. A long press keeps
- * one under the bookmark.
+ * one under the bookmark. The 3D studio looks live with the captions, not here.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -814,7 +809,6 @@ private fun WordArtTab(
     clipId: String?,
     style: JSONObject,
     change: (String?, JSONObject.() -> Unit) -> Unit,
-    onStyle: (JSONObject) -> Unit = {},
 ) {
     val made = clipId
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -824,16 +818,10 @@ private fun WordArtTab(
     var keptTab by remember { mutableStateOf(false) }
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "wordart") }
     val words = query?.trim().orEmpty()
-    val threes = when {
-        words.isNotEmpty() -> CAPTION_3D_LOOKS.filter { it.name.contains(words, ignoreCase = true) }
-        keptTab -> CAPTION_3D_LOOKS.filter { it.name in kept }
-        kind == 0 -> CAPTION_3D_LOOKS
-        else -> emptyList()
-    }
     val shown = when {
         words.isNotEmpty() -> WORD_ART.filter { it.name.contains(words, ignoreCase = true) }
         keptTab -> WORD_ART.filter { it.name in kept }
-        kind <= 1 -> WORD_ART
+        kind == 0 -> WORD_ART
         else -> WORD_ART.filter { it.kind == WORD_ART_KINDS[kind] }
     }
     val worn = remember(style, vm.timeline?.revision, made) { if (made == null) "" else wornSignature(vm, made, style) }
@@ -844,7 +832,6 @@ private fun WordArtTab(
             vm.message = needText
             return
         }
-        val had3d = styleParams(vm, made, THREE_D) != null
         change("word-art") {
             // a gradient is the words' own: the fill at the top, the second colour at the bottom
             put("color", look?.gradient?.first ?: look?.fill ?: "#ffffff")
@@ -867,149 +854,58 @@ private fun WordArtTab(
             ),
             "word-art",
         )
-        if (had3d) clear3dTitleKeys(vm, made)
         vm.endGesture()
     }
 
-    fun wear3d(look: CaptionLook) {
-        if (made == null) {
-            vm.message = needText
-            return
-        }
-        val next = apply3dTitle(vm, made, look, style)
-        onStyle(next)
-        vm.endGesture()
+    KindsRow(WORD_ART_KINDS, kind, query, { kind = it; keptTab = false }, { query = it }, "Buscar efectos", keptTab) { keptTab = true }
+    if (keptTab && shown.isEmpty()) {
+        Text("Mantén pulsado uno para guardarlo aquí", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
     }
-
-    KindsRow(WORD_ART_KINDS, kind, query, { kind = it; keptTab = false }, { query = it }, "Search effects", keptTab) { keptTab = true }
-    if (keptTab && threes.isEmpty() && shown.isEmpty()) {
-        Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
-    }
-    val none3d = if (kind == 0 && words.isEmpty() && !keptTab) 1 else 0
-    val showClassic = shown.isNotEmpty() || kind != 0
-    val none = if (words.isEmpty() && !keptTab && kind != 0) 1 else 0
-    Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (made == null) {
-            Text(
-                "Escribe tu texto arriba y luego toca un estilo 3D de abajo para aplicarlo.",
-                style = Type.Small.copy(color = Palette.Accent),
-                modifier = Modifier.padding(bottom = 2.dp),
-            )
-        }
-        if (threes.isNotEmpty()) {
-            (List<CaptionLook?>(none3d) { null } + threes).chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { look ->
-                        if (look == null) {
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF2E2E2E))
-                                    .then(if (worn == WordArt("", "").signature) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
-                                    .clickable { wear(null) },
-                                contentAlignment = Alignment.Center,
-                            ) { Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp) }
-                        } else {
-                            ThreeDTitleTile(
-                                look,
-                                faces,
-                                worn == signature3d(look),
-                                Modifier.weight(1f).aspectRatio(1f),
-                            ) {
-                                wear3d(look)
-                                if (made != null) vm.message = "Texto 3D: ${look.name}"
-                            }
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-        if (showClassic) {
-            (List<WordArt?>(none) { null } + shown).chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { look ->
-                        val chosen = if (look == null) worn == WordArt("", "").signature else worn == look.signature
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF2E2E2E))
-                                .then(if (chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
-                                .combinedClickable(
-                                    onClick = { wear(look) },
-                                    onLongClick = {
-                                        if (look != null) {
-                                            vm.message = if (Favorites.toggle(context, "wordart", look.name)) "Added to favorites" else "Removed from favorites"
-                                        }
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (look == null) {
-                                Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
-                            } else {
-                                WordArtSample(look, faces["Archivo Black"])
-                                if (look.name in kept) {
-                                    Glyph(LucideIcons.Bookmark, Color.White, Modifier.align(Alignment.TopEnd).padding(3.dp), size = 11.dp)
-                                }
-                            }
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
-/** A 3D look's tile: ART in its gradient face with bevel, outline, glow and cast shadow, its name under. */
-@Composable
-private fun ThreeDTitleTile(
-    look: CaptionLook,
-    faces: Map<String, androidx.compose.ui.text.font.FontFamily?>,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    fun col(hex: String?, fallback: Color) = hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: fallback
-    val top = col(look.color, Color.White)
-    val bottom = col(look.gradient, top)
-    val outline = look.outline?.let { col(it, Color.White) }
-    val glow = look.glow?.let { col(it, Color.White) }
-    val stroke = look.stroke?.let { col(it, Color.Black) }
-    Box(
-        modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E2E2E))
-            .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        val base = Type.BodyStrong.copy(fontSize = 23.sp, fontFamily = look.family?.let { faces[it] }, fontWeight = FontWeight(look.weight))
-        Box(Modifier.padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
-            if (glow != null) {
-                Text("ART", style = base.copy(color = glow.copy(alpha = 0.85f), shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 20f)))
-            }
-            if (outline != null) {
-                Text("ART", style = base.copy(color = outline, drawStyle = Stroke(width = 14f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
-            }
-            if (stroke != null) {
-                Text("ART", style = base.copy(color = stroke, drawStyle = Stroke(width = 7f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
-            }
-            Text("ART", style = base.copy(brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom))))
-        }
+    if (made == null) {
         Text(
-            look.name,
-            style = Type.Tiny.copy(color = Palette.Text, fontSize = 9.sp),
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 2.dp).padding(bottom = 2.dp),
+            "Escribe tu texto arriba y luego toca un estilo de abajo para aplicarlo.",
+            style = Type.Small.copy(color = Palette.Accent),
+            modifier = Modifier.padding(vertical = 10.dp),
         )
     }
+    val none = if (words.isEmpty() && !keptTab && kind != 0) 1 else 0
+    Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        (List<WordArt?>(none) { null } + shown).chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { look ->
+                    val chosen = if (look == null) worn == WordArt("", "").signature else worn == look.signature
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF2E2E2E))
+                            .then(if (chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
+                            .combinedClickable(
+                                onClick = { wear(look) },
+                                onLongClick = {
+                                    if (look != null) {
+                                        vm.message = if (Favorites.toggle(context, "wordart", look.name)) "Añadido a favoritos" else "Quitado de favoritos"
+                                    }
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (look == null) {
+                            Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
+                        } else {
+                            WordArtSample(look, faces["Archivo Black"])
+                            if (look.name in kept) {
+                                Glyph(LucideIcons.Bookmark, Color.White, Modifier.align(Alignment.TopEnd).padding(3.dp), size = 11.dp)
+                            }
+                        }
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
-
 /** "ART" drawn in [look]: its glow and outer line under its outline, its fill or gradient on top. */
 @Composable
 private fun WordArtSample(look: WordArt, face: androidx.compose.ui.text.font.FontFamily?) {

@@ -318,33 +318,49 @@ pub fn fetch(
         return adopt(&chosen, file, partial, sha256, cancel, cancelled, progress);
     }
     let mut missed: Vec<(String, Missed)> = Vec::new();
-    for url in sources(file, upstream) {
-        match attempt(&url, partial, estimate, cancel, cancelled, progress) {
-            Ok(totals) => {
-                verify(partial, sha256).inspect_err(|_| {
-                    let _ = std::fs::remove_file(partial);
-                })?;
-                return Ok(totals);
-            }
-            Err(miss) => {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(cancelled.to_owned());
+    'sources: for url in sources(file, upstream) {
+        // Two tries per source: a slow phone link drops a long download on a read timeout, and a
+        // fresh connection takes up from the bytes already on disk instead of starting over.
+        let mut last: Option<Missed> = None;
+        for round in 0..2 {
+            match attempt(&url, partial, estimate, cancel, cancelled, progress) {
+                Ok(totals) => {
+                    verify(partial, sha256).inspect_err(|_| {
+                        let _ = std::fs::remove_file(partial);
+                    })?;
+                    return Ok(totals);
                 }
-                log::warn!("models: {}", miss.message);
-                // Not the network's doing - a full disk, a folder that
-                // cannot be written - and no other source would fix it.
-                if miss.cause.is_none() {
-                    return Err(miss.message);
+                Err(miss) => {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(cancelled.to_owned());
+                    }
+                    log::warn!("models: attempt {} of 2: {}", round + 1, miss.message);
+                    // Not the network's doing - a full disk, a folder that
+                    // cannot be written - and no other source would fix it.
+                    if miss.cause.is_none() {
+                        return Err(miss.message);
+                    }
+                    last = Some(miss);
+                    if round == 0 {
+                        // give a stalled link a breath before dialling again
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err(cancelled.to_owned());
+                        }
+                    }
                 }
-                let host = url
-                    .split_once("://")
-                    .map_or(url.as_str(), |(_, rest)| rest)
-                    .split('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                missed.push((host, miss));
             }
+        }
+        if let Some(miss) = last {
+            let host = url
+                .split_once("://")
+                .map_or(url.as_str(), |(_, rest)| rest)
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            missed.push((host, miss));
+            continue 'sources;
         }
     }
     let cause =

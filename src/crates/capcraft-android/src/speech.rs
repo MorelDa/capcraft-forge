@@ -359,10 +359,15 @@ impl MobileSession {
                 "There is no sound on the timeline to caption.".to_owned(),
             ));
         }
+        log::info!(
+            "captions: start model={model_id} lyrics={lyrics} bilingual={bilingual} replace={replace} windows={}",
+            windows.len()
+        );
         let project = self.with_session(|session| Ok(session.path().to_owned()))?;
         std::thread::Builder::new()
             .name("capcraft-captions".to_owned())
             .spawn(move || {
+                let started = std::time::Instant::now();
                 if lyrics {
                     let count = windows.len() as f32;
                     for (index, (_, _, request)) in windows.iter_mut().enumerate() {
@@ -405,6 +410,15 @@ impl MobileSession {
                 for (index, (start, speed, request)) in windows.iter().enumerate() {
                     let listener_for_progress = Arc::clone(&listener);
                     let base = index as f32;
+                    log::info!(
+                        "captions: window {}/{} start={:.2}s len={:.2}s path={} translate={}",
+                        index + 1,
+                        windows.len(),
+                        start,
+                        request.window,
+                        request.path,
+                        request.translate
+                    );
                     let result = transcriber().transcribe(&dirs, request, move |stage| {
                         let (done, name) = stage_of(stage);
                         let fraction = (base + done) / count;
@@ -419,6 +433,13 @@ impl MobileSession {
                     });
                     match result {
                         Ok(segments) => {
+                            log::info!(
+                                "captions: window {}/{} heard {} segment(s) in {:.1}s",
+                                index + 1,
+                                windows.len(),
+                                segments.len(),
+                                started.elapsed().as_secs_f64()
+                            );
                             for segment in segments {
                                 let text = segment.text.trim().to_owned();
                                 if text.is_empty() {
@@ -436,12 +457,25 @@ impl MobileSession {
                             }
                         }
                         Err(message) => {
+                            log::warn!(
+                                "captions: window {}/{} failed after {:.1}s: {message}",
+                                index + 1,
+                                windows.len(),
+                                started.elapsed().as_secs_f64()
+                            );
                             listener.on_failed(message);
                             return;
                         }
                     }
                 }
+                log::info!(
+                    "captions: heard {} caption(s), {} translation(s) in {:.1}s; placing",
+                    captions.len(),
+                    english.len(),
+                    started.elapsed().as_secs_f64()
+                );
                 if captions.is_empty() {
+                    log::warn!("captions: no speech was found in {} window(s)", windows.len());
                     listener.on_failed("No speech was found.".to_owned());
                     return;
                 }
@@ -462,8 +496,17 @@ impl MobileSession {
                     self.place_translation(&english)
                 });
                 match placed {
-                    Ok(view) => listener.on_done(Some(view)),
-                    Err(error) => listener.on_failed(error.to_string()),
+                    Ok(view) => {
+                        log::info!(
+                            "captions: placed in {:.1}s total",
+                            started.elapsed().as_secs_f64()
+                        );
+                        listener.on_done(Some(view));
+                    }
+                    Err(error) => {
+                        log::warn!("captions: could not place them: {error}");
+                        listener.on_failed(error.to_string());
+                    }
                 }
             })
             .map_err(|error| MobileError::Failed(format!("could not start: {error}")))?;

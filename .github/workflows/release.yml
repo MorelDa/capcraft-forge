@@ -119,6 +119,32 @@ jobs:
             echo "::warning::No release key: this dry run is signed with the debug key"
           fi
 
+      # The tiny whisper model travels inside the APK so automatic captions work offline and at
+      # once, without waiting on a 77 MB download. Pinned to whisper.cpp's own file and checked.
+      - name: Bundle speech model
+        run: |
+          MODEL_SHA=be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
+          DEST=src/crates/capcraft-android/android/app/src/main/assets/ggml-tiny.bin
+          mkdir -p "$(dirname "$DEST")"
+          URLS=(
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin"
+            "https://github.com/jub0t/Concat/releases/download/models-v1/ggml-tiny.bin"
+          )
+          ok=""
+          for url in "${URLS[@]}"; do
+            echo "fetching $url"
+            if curl -fL --retry 4 --retry-delay 5 --retry-all-errors -C - -o "$DEST" "$url" && echo "$MODEL_SHA  $DEST" | sha256sum -c -; then
+              ok=1
+              break
+            fi
+            rm -f "$DEST"
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::could not fetch ggml-tiny.bin"
+            exit 1
+          fi
+          ls -l "$DEST"
+
       - name: Build
         env:
           VERSION: ${{ steps.v.outputs.version }}

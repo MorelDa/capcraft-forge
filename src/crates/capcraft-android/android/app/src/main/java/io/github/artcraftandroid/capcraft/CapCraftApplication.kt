@@ -29,6 +29,8 @@ class CapCraftApplication : Application() {
                 init(filesDir.absolutePath, cacheDir.absolutePath)
                 NativeContext.start(this@CapCraftApplication)
                 engineLoaded = true
+                // the speech model that ships inside the APK is put where the engine looks for it
+                runCatching { BundledModels.ensure(this@CapCraftApplication) }
             }
         }
     }
@@ -47,6 +49,44 @@ class CapCraftApplication : Application() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && engineLoaded) {
             scope.launch { runCatching { trimMemory() } }
+        }
+    }
+}
+
+/**
+ * The speech-to-text model that is packed into the APK, so automatic captions can start at once
+ * and offline. Copied out of the assets into the engine's whisper-models folder the first time.
+ */
+object BundledModels {
+    /** The asset name, and the name whisper.cpp looks for. */
+    private const val TINY = "ggml-tiny.bin"
+    /** Its size in bytes: a copy that does not match was cut short and is copied again. */
+    private const val TINY_BYTES = 77_691_713L
+
+    @Synchronized
+    fun ensure(context: Context) {
+        runCatching {
+            val assets = context.assets
+            // absent in builds made without the download step: then nothing is bundled
+            if (assets.list("")?.contains(TINY) != true) return
+            val folder = File(context.filesDir, "engine/whisper-models").apply { mkdirs() }
+            val target = File(folder, TINY)
+            if (target.isFile && target.length() == TINY_BYTES) return
+            val part = File(folder, "$TINY.part")
+            part.delete()
+            assets.open(TINY).use { input ->
+                part.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
+            }
+            if (part.length() != TINY_BYTES) {
+                part.delete()
+                return
+            }
+            if (!part.renameTo(target)) {
+                target.delete()
+                if (!part.renameTo(target)) {
+                    part.delete()
+                }
+            }
         }
     }
 }

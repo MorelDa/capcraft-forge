@@ -8,6 +8,20 @@
 
 use super::*;
 
+/// Packages that only ever draw a title's words: they read the clip's text and make no sense on
+/// a video, image, audio or layer clip.
+fn is_text_only_effect(id: &str) -> bool {
+    matches!(
+        id,
+        "capcraft.text-3d"
+            | "capcraft.text-outline"
+            | "capcraft.text-glow"
+            | "capcraft.text-shadow"
+            | "capcraft.text-curve"
+            | "capcraft.word-reveal"
+    )
+}
+
 /// Applies one of this module's commands. Any other is a routing error.
 pub(super) fn apply(
     project: &mut Project,
@@ -72,12 +86,24 @@ pub(super) fn apply(
                 applied |= assign(&mut clip.filters, filters);
             }
             if let Some(effects) = patch.video_effects {
+                // Text-only packages belong on titles: a video, image or audio clip can never be
+                // given one, whatever the caller sends, so a caption look cannot warp a video.
+                let effects: Vec<AppliedFilter> = if clip.kind == ClipKind::Text {
+                    effects
+                } else {
+                    effects
+                        .into_iter()
+                        .filter(|effect| !is_text_only_effect(&effect.id))
+                        .collect()
+                };
                 applied |= assign(&mut clip.video_effects, effects);
             }
             if let Some(transition) = patch.transition_in {
                 applied |= assign(&mut clip.transition_in, transition);
             }
-            if let Some(text) = patch.text {
+            if let Some(text) = patch.text
+                && clip.kind == ClipKind::Text
+            {
                 // The name follows the words, like addTextClip snapshots it.
                 if let Some(style) = &text {
                     applied |= assign(&mut clip.name, first_line(&style.content));
