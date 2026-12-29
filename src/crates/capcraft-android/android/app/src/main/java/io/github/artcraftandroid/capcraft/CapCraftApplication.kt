@@ -28,9 +28,9 @@ class CapCraftApplication : Application() {
                 File(cacheDir, "exports").mkdirs()
                 init(filesDir.absolutePath, cacheDir.absolutePath)
                 NativeContext.start(this@CapCraftApplication)
-                engineLoaded = true
                 // the speech model that ships inside the APK is put where the engine looks for it
-                runCatching { BundledModels.ensure(this@CapCraftApplication) }
+                BundledModels.ensure(this@CapCraftApplication)
+                engineLoaded = true
             }
         }
     }
