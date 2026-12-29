@@ -816,10 +816,7 @@ private fun WordArtTab(
     change: (String?, JSONObject.() -> Unit) -> Unit,
     onStyle: (JSONObject) -> Unit = {},
 ) {
-    val made = clipId ?: run {
-        Text("Type the words first, then give them an effect.", style = Type.Small, modifier = Modifier.padding(16.dp))
-        return
-    }
+    val made = clipId
     val context = androidx.compose.ui.platform.LocalContext.current
     val faces = rememberFontFaces().toMap()
     var kind by remember { mutableIntStateOf(0) }
@@ -839,9 +836,14 @@ private fun WordArtTab(
         kind <= 1 -> WORD_ART
         else -> WORD_ART.filter { it.kind == WORD_ART_KINDS[kind] }
     }
-    val worn = remember(style, vm.timeline?.revision) { wornSignature(vm, made, style) }
+    val worn = remember(style, vm.timeline?.revision, made) { if (made == null) "" else wornSignature(vm, made, style) }
+    val needText = "Escribe tu texto arriba y toca de nuevo este estilo"
 
     fun wear(look: WordArt?) {
+        if (made == null) {
+            vm.message = needText
+            return
+        }
         val had3d = styleParams(vm, made, THREE_D) != null
         change("word-art") {
             // a gradient is the words' own: the fill at the top, the second colour at the bottom
@@ -870,6 +872,10 @@ private fun WordArtTab(
     }
 
     fun wear3d(look: CaptionLook) {
+        if (made == null) {
+            vm.message = needText
+            return
+        }
         val next = apply3dTitle(vm, made, look, style)
         onStyle(next)
         vm.endGesture()
@@ -883,6 +889,13 @@ private fun WordArtTab(
     val showClassic = shown.isNotEmpty() || kind != 0
     val none = if (words.isEmpty() && !keptTab && kind != 0) 1 else 0
     Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (made == null) {
+            Text(
+                "Escribe tu texto arriba y luego toca un estilo 3D de abajo para aplicarlo.",
+                style = Type.Small.copy(color = Palette.Accent),
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
         if (threes.isNotEmpty()) {
             (List<CaptionLook?>(none3d) { null } + threes).chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -906,7 +919,7 @@ private fun WordArtTab(
                                 Modifier.weight(1f).aspectRatio(1f),
                             ) {
                                 wear3d(look)
-                                vm.message = "Texto 3D: ${look.name}"
+                                if (made != null) vm.message = "Texto 3D: ${look.name}"
                             }
                         }
                     }
