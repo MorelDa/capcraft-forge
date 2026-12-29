@@ -1,4 +1,4 @@
-struct Params { mode: f32, span: f32, perspective: f32, pivot_x: f32, pivot_y: f32 }
+﻿struct Params { mode: f32, span: f32, perspective: f32, pivot_x: f32, pivot_y: f32 }
 
 // A title or caption turned in 3D about its own centre. Every pixel of the
 // layer is traced back through a camera with perspective onto a card that
@@ -20,7 +20,7 @@ fn back_out(p: f32) -> f32 {
     return 1.0 + 2.70158 * t * t * t + 1.70158 * t * t;
 }
 
-fn smooth(p: f32) -> f32 {
+fn soft(p: f32) -> f32 {
     let q = clamp(p, 0.0, 1.0);
     return q * q * (3.0 - 2.0 * q);
 }
@@ -45,93 +45,93 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         let e = ease_out(t_in);
         ay = -1.5 * (1.0 - e);
         zoom = 0.88 + 0.12 * e;
-        fade = smooth(t_in / 0.22);
+        fade = soft(t_in / 0.22);
     } else if (mode == 1) {
         let e = ease_out(t_in);
         ax = 1.5 * (1.0 - e);
         zoom = 0.9 + 0.1 * e;
         shift = 0.06 * (1.0 - e);
-        fade = smooth(t_in / 0.22);
+        fade = soft(t_in / 0.22);
     } else if (mode == 2) {
         let e = ease_out(t_in);
         ay = -1.75 * (1.0 - e);
         az = -0.18 * (1.0 - e);
         zoom = 0.78 + 0.22 * e;
-        fade = smooth(t_in / 0.18);
+        fade = soft(t_in / 0.18);
     } else if (mode == 3) {
         let e = ease_out(t_in);
         ay = -1.5 * (1.0 - e);
         ax = 0.35 * (1.0 - e);
         az = -0.5 * (1.0 - e);
         zoom = 0.88 + 0.12 * e;
-        fade = smooth(t_in / 0.22);
+        fade = soft(t_in / 0.22);
     } else if (mode == 4) {
         let b = back_out(t_in);
         let e = ease_out(t_in);
         zoom = 0.28 + 0.72 * b;
         ax = 0.5 * (1.0 - e);
-        fade = smooth(t_in / 0.35);
+        fade = soft(t_in / 0.35);
     } else if (mode == 5) {
         let b = back_out(t_in);
         let e = ease_out(t_in);
         ay = 1.15 * (1.0 - b);
         zoom = 0.9 + 0.1 * e;
-        fade = smooth(t_in / 0.22);
+        fade = soft(t_in / 0.22);
     } else if (mode == 6) {
         let b = back_out(t_in);
         let e = ease_out(t_in);
         zoom = 0.35 + 0.65 * b;
         ax = 0.35 * (1.0 - e);
-        fade = smooth(t_in / 0.16);
+        fade = soft(t_in / 0.16);
     } else if (mode == 7) {
         let e = ease_out(t_in);
         ax = -1.3 * (1.0 - e);
         shift = -0.28 * (1.0 - e);
-        fade = smooth(t_in / 0.22);
+        fade = soft(t_in / 0.22);
     } else if (mode == 8) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ay = 1.45 * e;
         zoom = 1.0 - 0.12 * e;
-        fade = 1.0 - smooth((t_out - 0.7) / 0.3);
+        fade = 1.0 - soft((t_out - 0.7) / 0.3);
     } else if (mode == 9) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ax = -1.45 * e;
         shift = 0.05 * e;
         zoom = 1.0 - 0.08 * e;
-        fade = 1.0 - smooth((t_out - 0.7) / 0.3);
+        fade = 1.0 - soft((t_out - 0.7) / 0.3);
     } else if (mode == 10) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ay = 1.75 * e;
         az = 0.18 * e;
         zoom = 1.0 - 0.22 * e;
-        fade = 1.0 - smooth((t_out - 0.65) / 0.35);
+        fade = 1.0 - soft((t_out - 0.65) / 0.35);
     } else if (mode == 11) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ay = 1.5 * e;
         ax = -0.35 * e;
         az = 0.5 * e;
         zoom = 1.0 - 0.12 * e;
-        fade = 1.0 - smooth((t_out - 0.65) / 0.35);
+        fade = 1.0 - soft((t_out - 0.65) / 0.35);
     } else if (mode == 12) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         zoom = 1.0 - 0.72 * e;
         ax = 0.5 * e;
-        fade = 1.0 - smooth((t_out - 0.5) / 0.5);
+        fade = 1.0 - soft((t_out - 0.5) / 0.5);
     } else if (mode == 13) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ay = -1.15 * e;
         zoom = 1.0 - 0.1 * e;
-        fade = 1.0 - smooth((t_out - 0.65) / 0.35);
+        fade = 1.0 - soft((t_out - 0.65) / 0.35);
     } else if (mode == 14) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         zoom = 1.0 - 0.65 * e;
         ax = -0.35 * e;
-        fade = 1.0 - smooth((t_out - 0.45) / 0.55);
+        fade = 1.0 - soft((t_out - 0.45) / 0.55);
     } else if (mode == 15) {
-        let e = smooth(t_out);
+        let e = soft(t_out);
         ax = 1.35 * e;
         shift = 0.22 * e * e;
-        fade = 1.0 - smooth((t_out - 0.6) / 0.4);
+        fade = 1.0 - soft((t_out - 0.6) / 0.4);
     } else if (mode == 16) {
         ay = 2.0 * PI * lap;
     } else if (mode == 17) {
