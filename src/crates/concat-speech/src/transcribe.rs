@@ -472,24 +472,42 @@ const VAD_MODEL: &[u8] = include_bytes!("../assets/ggml-silero-v6.2.0.bin");
 /// contexts are made without a built-in state, which `whisper_vad` writes
 /// through regardless - a null pointer. Cutting the speech out here works
 /// on every path, and keeps the spans for timing the captions as well.
-fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(f64, f64)>> {
+fn speech_spans(dirs: &AppDirs, samples: &[f32], _threads: usize) -> Option<Vec<(f64, f64)>> {
+    let wait = std::time::Instant::now();
     let spans = vad_model(dirs).and_then(|path| {
         let path = path
             .to_str()
             .ok_or_else(|| format!("{} is not a path Concat can open", path.display()))?
             .to_owned();
         let mut context_params = WhisperVadContextParams::new();
-        context_params.set_n_threads(threads as i32);
+        // Silero is a loop of very small graphs, one per 32 ms of sound:
+        // on the phone's big.LITTLE cores six threads spent most of their
+        // time at the barriers and took 50 s over 24 s of sound. One
+        // thread runs it an order of magnitude faster.
+        context_params.set_n_threads(1);
         context_params.set_use_gpu(false);
+        let loaded_at = std::time::Instant::now();
         let mut context = WhisperVadContext::new(&path, context_params)
             .map_err(|error| format!("could not load {path}: {error}"))?;
+        log::info!(
+            "transcribe: voice detector loaded in {:.2}s, after {:.1}s",
+            loaded_at.elapsed().as_secs_f64(),
+            wait.elapsed().as_secs_f64()
+        );
+        let ran_at = std::time::Instant::now();
         let segments = context
             .segments_from_samples(WhisperVadParams::new(), samples)
             .map_err(|error| format!("voice detection failed: {error}"))?;
         // Centiseconds, like whisper's own timestamps.
-        Ok(segments
+        let spans: Vec<(f64, f64)> = segments
             .map(|span| (f64::from(span.start) / 100.0, f64::from(span.end) / 100.0))
-            .collect())
+            .collect();
+        log::info!(
+            "transcribe: voice detector found {} span(s) in {:.2}s",
+            spans.len(),
+            ran_at.elapsed().as_secs_f64()
+        );
+        Ok(spans)
     });
     spans
         .map_err(|error: String| {
