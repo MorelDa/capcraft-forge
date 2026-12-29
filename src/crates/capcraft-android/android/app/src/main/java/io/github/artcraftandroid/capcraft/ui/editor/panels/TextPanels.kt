@@ -992,7 +992,7 @@ private fun ThreeDTitleTile(
             style = Type.Tiny.copy(color = Palette.Text, fontSize = 9.sp),
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 2.dp, bottom = 2.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 2.dp).padding(bottom = 2.dp),
         )
     }
 }
