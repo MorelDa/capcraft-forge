@@ -1585,6 +1585,7 @@ impl Transcriber {
         // tinylid's answer over the speech (the recognizer never guesses).
         let candidates = tiny.models.langs();
         let mut language: Option<String> = None;
+        let mut heard = false;
         if let Some(asked) = request
             .language
             .as_deref()
@@ -1611,6 +1612,7 @@ impl Transcriber {
                         at.elapsed().as_secs_f64()
                     );
                     language = Some(code);
+                    heard = true;
                 }
                 None => {
                     log::warn!("transcribe: TinyASR could not hear a language; trying the first one");
@@ -1624,40 +1626,77 @@ impl Transcriber {
             .or_else(|| candidates.first().map(|code| (*code).to_owned()))
             .ok_or_else(|| "the TinyASR model names no languages".to_owned())?;
 
-        let mut run = tinyasr::Transcription::new(&tiny.models, &language, tinyasr::DEFAULT_BEAM)
-            .map_err(|error| format!("could not start transcribing: {error}"))?;
-        progress(JobStage::Working {
-            done: 0.0,
-            next: 0.1,
-        });
         log::info!(
             "transcribe: TinyASR running, language={language}, beam={}, at {:.1}s",
             tinyasr::DEFAULT_BEAM,
             started.elapsed().as_secs_f64()
         );
-        run.push(&samples);
-        run.finish();
-        let total = run.duration().max(0.01);
-        let mut pieces = 0usize;
-        let mut segments: Vec<Segment> = Vec::new();
-        while let Some(words) = run.next() {
-            if cancel.load(Ordering::Relaxed) {
-                log::info!(
-                    "transcribe: TinyASR cancelled after {:.1}s",
-                    started.elapsed().as_secs_f64()
-                );
-                return Err("transcription cancelled".to_owned());
-            }
-            pieces += 1;
-            if let Some(segment) = tiny_segment(&words, request.words) {
-                segments.push(segment);
-            }
-            let done = (run.position() / total).clamp(0.0, 1.0);
+        // One pass in one language. Returns the segments, how many pieces
+        // came out, and how far through the recording the pass got: the
+        // recognizer stops early when the language is not the one spoken.
+        let run_language = |lang: &str, progress: &mut dyn FnMut(JobStage)| {
+            let mut run = tinyasr::Transcription::new(&tiny.models, lang, tinyasr::DEFAULT_BEAM)
+                .map_err(|error| format!("could not start transcribing: {error}"))?;
             progress(JobStage::Working {
-                done,
-                next: (done + 0.1).min(1.0),
+                done: 0.0,
+                next: 0.1,
             });
+            run.push(&samples);
+            run.finish();
+            let total = run.duration().max(0.01);
+            let mut pieces = 0usize;
+            let mut segments: Vec<Segment> = Vec::new();
+            while let Some(words) = run.next() {
+                if cancel.load(Ordering::Relaxed) {
+                    log::info!(
+                        "transcribe: TinyASR cancelled after {:.1}s",
+                        started.elapsed().as_secs_f64()
+                    );
+                    return Err("transcription cancelled".to_owned());
+                }
+                pieces += 1;
+                if let Some(segment) = tiny_segment(&words, request.words) {
+                    segments.push(segment);
+                }
+                let done = (run.position() / total).clamp(0.0, 1.0);
+                progress(JobStage::Working {
+                    done,
+                    next: (done + 0.1).min(1.0),
+                });
+            }
+            Ok((segments, pieces, run.position()))
+        };
+        let (mut segments, mut pieces, mut covered) = run_language(&language, &mut progress)?;
+        // Tinylid can mishear singing or short clips: when the language it
+        // chose stopped early, the other languages are tried, and one that
+        // gets clearly further through the recording takes over.
+        let seconds = samples.len() as f64 / f64::from(SAMPLE_RATE);
+        if heard && seconds > 3.0 && covered < seconds * 0.35 {
+            for other in candidates
+                .iter()
+                .copied()
+                .filter(|code| !code.eq_ignore_ascii_case(&language))
+            {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("transcription cancelled".to_owned());
+                }
+                log::info!(
+                    "transcribe: TinyASR trying {other}: {language} covered {covered:.1}s of {seconds:.1}s"
+                );
+                let (tried_segments, tried_pieces, tried_covered) =
+                    run_language(other, &mut progress)?;
+                if tried_covered >= seconds * 0.6 && tried_covered > covered * 1.5 {
+                    log::info!(
+                        "transcribe: TinyASR keeps {other}: covered {tried_covered:.1}s of {seconds:.1}s"
+                    );
+                    segments = tried_segments;
+                    pieces = tried_pieces;
+                    covered = tried_covered;
+                    break;
+                }
+            }
         }
+        let _ = covered;
         if cancel.load(Ordering::Relaxed) {
             return Err("transcription cancelled".to_owned());
         }
