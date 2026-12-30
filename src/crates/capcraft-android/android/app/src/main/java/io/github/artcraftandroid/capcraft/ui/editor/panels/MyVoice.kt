@@ -71,7 +71,7 @@ fun MyVoicePanel(vm: EditorViewModel) {
 
     LaunchedEffect(refresh) {
         model = withContext(Threads.thumbnails) {
-            runCatching { captionModels().filter { it.id == "base" || it.id == "base.en" || it.id == "tiny" } }.getOrDefault(emptyList())
+            runCatching { captionModels().filter { it.id == "tinyasr" } }.getOrDefault(emptyList())
                 .let { l -> l.firstOrNull { it.downloaded } ?: l.firstOrNull() }
         }
     }

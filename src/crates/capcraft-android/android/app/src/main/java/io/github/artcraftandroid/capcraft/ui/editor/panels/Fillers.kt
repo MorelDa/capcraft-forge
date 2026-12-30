@@ -74,7 +74,7 @@ fun FillersPanel(vm: EditorViewModel) {
     LaunchedEffect(refresh) {
         model = withContext(Threads.thumbnails) {
             // the larger model hears hesitations the smaller one skips
-            runCatching { captionModels().filter { it.id == "base" || it.id == "base.en" } }.getOrDefault(emptyList())
+            runCatching { captionModels().filter { it.id == "tinyasr" } }.getOrDefault(emptyList())
                 .let { list -> list.firstOrNull { it.downloaded } ?: list.firstOrNull() }
         }
     }

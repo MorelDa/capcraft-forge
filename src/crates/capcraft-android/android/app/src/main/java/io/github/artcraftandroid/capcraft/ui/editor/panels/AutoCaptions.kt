@@ -485,6 +485,7 @@ private fun Caption3DChip(l: CaptionLook, selected: Boolean, modifier: Modifier 
 
 /** The language a caption model hears, as the sheet names it. */
 private fun languageOf(m: SpeechModel): String = when (m.id) {
+    "tinyasr" -> "Detección automática · TinyASR"
     "tiny" -> "Detección automática (rápida)"
     "base" -> "Detección automática"
     "base.en" -> "Inglés"
@@ -519,7 +520,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         models = withContext(Threads.thumbnails) {
             // the tiny model ships inside the app, so captions work offline and at once
             runCatching { BundledModels.ensure(app) }
-            runCatching { captionModels().filter { it.id == "tiny" || it.id == "base" || it.id == "base.en" } }.getOrDefault(emptyList())
+            runCatching { captionModels().filter { it.id == "tinyasr" } }.getOrDefault(emptyList())
         }
     }
     DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }
@@ -582,7 +583,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         scope.launch(Threads.commands) {
             runCatching {
                 if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener)
-                else if (english && !m.id.endsWith(".en")) s.bilingualCaptions(m.id, replace && existing > 0, listener)
+                else if (english && m.id != "tinyasr" && !m.id.endsWith(".en")) s.bilingualCaptions(m.id, replace && existing > 0, listener)
                 else s.autoCaptions(m.id, replace && existing > 0, listener)
             }
                 .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
@@ -664,14 +665,13 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     }
                 }
             }
-            if (!lyrics && models.getOrNull(model)?.id?.endsWith(".en") == false) {
+            // TinyASR recognizes one language and does not translate, so the English option is not offered with it
+            if (!lyrics && models.getOrNull(model)?.let { it.id != "tinyasr" && !it.id.endsWith(".en") } == true) {
                 Spacer(Modifier.height(12.dp))
                 Card {
                     Row(
                         Modifier.fillMaxWidth().height(52.dp).clickable {
                                 english = !english
-                                // the fast model mishears other languages too often to put them into English
-                                if (english && models.getOrNull(model)?.id == "tiny") models.indexOfFirst { it.id == "base" }.takeIf { it >= 0 }?.let { model = it }
                             }.padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

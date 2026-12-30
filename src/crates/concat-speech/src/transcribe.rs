@@ -614,6 +614,15 @@ impl<'a> SpeechReel<'a> {
 /// The rate whisper hears at.
 const SAMPLE_RATE: u32 = 16_000;
 
+/// The model id the phone's automatic captions ask for: TinyASR (Telegram's
+/// open recognizer), whose models ship inside the APK in `<data>/tinyasr`.
+pub const TINYASR_ID: &str = "tinyasr";
+
+/// The recognizer file TinyASR loads, and the speech detector beside it.
+const TINYASR_ASR: &str = "en-es-it-pt.tzf";
+const TINYASR_VAD: &str = "silero_vad.onnx";
+const TINYASR_LID: &str = "tinylid.bin";
+
 /// A caption's span drawn in to the speech it covers. Whisper starts a
 /// caption where the one before it ended, so the silence between two lines
 /// went to the second, which came up seconds before it was said (#438); the
@@ -933,6 +942,14 @@ struct LoadedModel {
     context: WhisperContext,
 }
 
+/// TinyASR loaded from a folder: the recognizer (with its Silero VAD) and
+/// the spoken language detector. Both are read-only once loaded.
+struct LoadedTiny {
+    dir: PathBuf,
+    models: tinyasr::Models,
+    lid: tinyasr::lid::Model,
+}
+
 /// How a run decodes. [`Recipe::SHIPPED`] is what the app runs. The
 /// measurement in the tests also runs [`Recipe::BEFORE`], how Concat
 /// decoded until the Indonesian report - greedy, the language heard from
@@ -995,6 +1012,8 @@ pub struct Transcriber {
     /// Held for the whole transcription, which is what lets
     /// [`Transcriber::delete_model`] refuse to delete a model mid-use.
     model: Mutex<Option<LoadedModel>>,
+    /// The TinyASR models, loaded on first use and kept between runs.
+    tiny: Mutex<Option<LoadedTiny>>,
 }
 
 impl Default for Transcriber {
@@ -1010,6 +1029,7 @@ impl Transcriber {
             gate: Arc::new(SingleFlight::new()),
             downloads: Arc::new(SingleFlight::new()),
             model: Mutex::new(None),
+            tiny: Mutex::new(None),
         }
     }
 
@@ -1147,6 +1167,9 @@ impl Transcriber {
             request.translate
         );
 
+        if request.model_id == TINYASR_ID {
+            return self.run_tinyasr(dirs, request, cancel, progress, started);
+        }
         let model_path = model_file(dirs, &request.model_id)?;
         if !model_path.is_file() {
             return Err(format!(
@@ -1444,6 +1467,208 @@ impl Transcriber {
         );
         Ok(lines)
     }
+
+    /// Transcribes with TinyASR: Telegram's open recognizer, pure Rust,
+    /// running on the phone's big cores. Its models live in
+    /// `<data>/tinyasr` (`en-es-it-pt.tzf`, `silero_vad.onnx`, `tinylid.bin`);
+    /// the APK carries them and copies them there on first launch.
+    ///
+    /// The recognizer has its own Silero VAD and word timestamps, so the
+    /// audio is handed over whole: `tinylid` picks the spoken language
+    /// (Spanish, English, Italian or Portuguese) unless the request names
+    /// one, and the chunked full-context pass decodes sentence by sentence.
+    fn run_tinyasr(
+        &self,
+        dirs: &AppDirs,
+        request: &TranscribeRequest,
+        cancel: Arc<AtomicBool>,
+        mut progress: impl FnMut(JobStage) + Send + 'static,
+        started: std::time::Instant,
+    ) -> Result<Vec<Segment>, String> {
+        if request.translate {
+            return Err("TinyASR does not translate; turn off the English translation".to_owned());
+        }
+        if request.window.is_nan() || request.window <= 0.0 {
+            return Err("nothing to transcribe: the clip covers no time".to_owned());
+        }
+        let dir = dirs.data.join("tinyasr");
+        let asr = dir.join(TINYASR_ASR);
+        let vad = dir.join(TINYASR_VAD);
+        let lid_path = dir.join(TINYASR_LID);
+        for (path, what) in [
+            (&asr, "recognizer"),
+            (&vad, "speech detector"),
+            (&lid_path, "language detector"),
+        ] {
+            if !path.is_file() {
+                return Err(format!(
+                    "TinyASR's {what} is missing ({}); reinstall the app to restore it",
+                    path.display()
+                ));
+            }
+        }
+
+        progress(JobStage::Reading);
+        let mut decoder = AudioDecoder::open(
+            &request.path,
+            &AudioOptions {
+                start: Some(request.source_start),
+                duration: Some(request.window),
+                filters: Vec::new(),
+                rate: SAMPLE_RATE,
+                channels: 1,
+                format: SampleFormat::F32,
+                stream: request.audio_stream.map(|index| index as usize),
+                stretch: None,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        let samples = decoder.collect_f32().map_err(|error| error.to_string())?;
+        log::info!(
+            "transcribe: TinyASR decoded {} samples ({:.1}s) in {:.1}s",
+            samples.len(),
+            samples.len() as f64 / f64::from(SAMPLE_RATE),
+            started.elapsed().as_secs_f64()
+        );
+        if samples.is_empty() {
+            return Err("nothing to transcribe: the clip has no audio".to_owned());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("transcription cancelled".to_owned());
+        }
+
+        // Big cores only, as TinyASR's own C header advises: mixing big and
+        // little cores is slower than the big ones alone. On other systems
+        // the pool uses a few cores of whatever is there.
+        let (threads, pinned) = tiny_threads();
+        log::info!("transcribe: TinyASR threads={threads} big_cores_pinned={pinned}");
+
+        let mut loaded = self
+            .tiny
+            .lock()
+            .map_err(|_| "transcriber state poisoned".to_owned())?;
+        if loaded.as_ref().is_none_or(|tiny| tiny.dir != dir) {
+            progress(JobStage::Loading);
+            log::info!(
+                "transcribe: loading TinyASR from {} (threads={threads})",
+                dir.display()
+            );
+            let loaded_at = std::time::Instant::now();
+            let mut models = tinyasr::Models::load_file(&asr, &vad)
+                .map_err(|error| format!("could not load the TinyASR model: {error}"))?;
+            models.set_threads(threads);
+            let lid_bytes = std::fs::read(&lid_path)
+                .map_err(|error| format!("could not read {}: {error}", lid_path.display()))?;
+            let mut lid = tinyasr::lid::Model::from_bytes(&lid_bytes)
+                .map_err(|error| format!("could not load the language detector: {error}"))?;
+            let vad_bytes = std::fs::read(&vad)
+                .map_err(|error| format!("could not read {}: {error}", vad.display()))?;
+            lid.set_vad(&vad_bytes)
+                .map_err(|error| format!("could not load the speech detector: {error}"))?;
+            lid.set_threads(threads);
+            log::info!(
+                "transcribe: TinyASR loaded in {:.2}s (languages={:?})",
+                loaded_at.elapsed().as_secs_f64(),
+                models.langs()
+            );
+            *loaded = Some(LoadedTiny {
+                dir: dir.clone(),
+                models,
+                lid,
+            });
+        } else {
+            log::info!("transcribe: TinyASR already loaded");
+        }
+        let tiny = loaded.as_ref().expect("TinyASR loaded above");
+
+        // The language: the one asked for when this model has it, else
+        // tinylid's answer over the speech (the recognizer never guesses).
+        let candidates = tiny.models.langs();
+        let mut language: Option<String> = None;
+        if let Some(asked) = request
+            .language
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty() && !code.eq_ignore_ascii_case("auto"))
+        {
+            if let Some(code) = candidates
+                .iter()
+                .find(|code| code.eq_ignore_ascii_case(asked))
+            {
+                language = Some((*code).to_owned());
+            } else {
+                log::warn!(
+                    "transcribe: TinyASR does not have the language {asked:?} (has {candidates:?}); hearing which it is"
+                );
+            }
+        }
+        if language.is_none() {
+            let at = std::time::Instant::now();
+            match tiny.lid.detect(&samples, &candidates) {
+                Some((code, p)) => {
+                    log::info!(
+                        "transcribe: TinyASR heard {code} (p = {p:.3}) in {:.2}s",
+                        at.elapsed().as_secs_f64()
+                    );
+                    language = Some(code);
+                }
+                None => {
+                    log::warn!("transcribe: TinyASR could not hear a language; trying the first one");
+                }
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("transcription cancelled".to_owned());
+        }
+        let language = language
+            .or_else(|| candidates.first().map(|code| (*code).to_owned()))
+            .ok_or_else(|| "the TinyASR model names no languages".to_owned())?;
+
+        let mut run = tinyasr::Transcription::new(&tiny.models, &language, tinyasr::DEFAULT_BEAM)
+            .map_err(|error| format!("could not start transcribing: {error}"))?;
+        progress(JobStage::Working {
+            done: 0.0,
+            next: 0.1,
+        });
+        log::info!(
+            "transcribe: TinyASR running, language={language}, beam={}, at {:.1}s",
+            tinyasr::DEFAULT_BEAM,
+            started.elapsed().as_secs_f64()
+        );
+        run.push(&samples);
+        run.finish();
+        let total = run.duration().max(0.01);
+        let mut pieces = 0usize;
+        let mut segments: Vec<Segment> = Vec::new();
+        while let Some(words) = run.next() {
+            if cancel.load(Ordering::Relaxed) {
+                log::info!(
+                    "transcribe: TinyASR cancelled after {:.1}s",
+                    started.elapsed().as_secs_f64()
+                );
+                return Err("transcription cancelled".to_owned());
+            }
+            pieces += 1;
+            if let Some(segment) = tiny_segment(&words, request.words) {
+                segments.push(segment);
+            }
+            let done = (run.position() / total).clamp(0.0, 1.0);
+            progress(JobStage::Working {
+                done,
+                next: (done + 0.1).min(1.0),
+            });
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("transcription cancelled".to_owned());
+        }
+        log::info!(
+            "transcribe: TinyASR finished {} piece(s), {} segment(s) in {:.1}s total",
+            pieces,
+            segments.len(),
+            started.elapsed().as_secs_f64()
+        );
+        Ok(segments)
+    }
     /// Asks the running transcription to stop at its next check.
     pub fn cancel(&self) {
         self.gate.cancel();
@@ -1452,6 +1677,108 @@ impl Transcriber {
     /// Whether a transcription is running.
     pub fn is_busy(&self) -> bool {
         self.gate.is_busy()
+    }
+}
+
+/// One TinyASR piece - a sentence or so of words with their own times - as
+/// a caption segment. Words are joined with spaces unless TinyASR says the
+/// script writes them without one; `timed` keeps each word's own times for
+/// fillers.
+fn tiny_segment(words: &[tinyasr::Word], timed: bool) -> Option<Segment> {
+    let mut text = String::new();
+    let mut out: Vec<Word> = Vec::new();
+    let mut start = f64::INFINITY;
+    let mut end = 0.0_f64;
+    for word in words {
+        let piece = word.text.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        if !text.is_empty() && !word.join {
+            text.push(' ');
+        }
+        text.push_str(piece);
+        let from = f64::from(word.start.max(0.0));
+        let to = f64::from(word.end.max(word.start.max(0.0)));
+        start = start.min(from);
+        end = end.max(to);
+        if timed {
+            out.push(Word {
+                start: from,
+                end: to.max(from),
+                text: piece.to_owned(),
+            });
+        }
+    }
+    if text.is_empty() || !text.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    let start = if start.is_finite() { start } else { 0.0 };
+    (end > start).then_some(Segment {
+        start,
+        end,
+        text,
+        words: out,
+    })
+}
+
+/// How many threads TinyASR runs on, and how many big cores the calling
+/// thread was pinned to (0 when none were pinned).
+fn tiny_threads() -> (usize, usize) {
+    #[cfg(target_os = "android")]
+    {
+        let big = pin_big_cores();
+        if big > 0 {
+            return (big.clamp(1, 8), big);
+        }
+    }
+    let threads = std::thread::available_parallelism()
+        .map(|count| count.get().saturating_sub(2).clamp(1, 4))
+        .unwrap_or(2);
+    (threads, 0)
+}
+
+/// Pins the calling thread (and the TinyASR worker threads it starts) to
+/// the phone's big cores: every CPU whose `cpu_capacity` is within 90% of
+/// the highest, as TinyASR's C header recommends. Returns how many cores
+/// were pinned; 0 when the capacities cannot be read or the call fails.
+#[cfg(target_os = "android")]
+fn pin_big_cores() -> usize {
+    let mut capacities: Vec<(usize, u64)> = Vec::new();
+    for cpu in 0..64 {
+        let path = format!("/sys/devices/system/cpu/cpu{cpu}/cpu_capacity");
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(capacity) = text.trim().parse::<u64>()
+        {
+            capacities.push((cpu, capacity));
+        }
+    }
+    let max = capacities.iter().map(|&(_, capacity)| capacity).max().unwrap_or(0);
+    if max == 0 {
+        return 0;
+    }
+    let big: Vec<usize> = capacities
+        .iter()
+        .filter(|&&(_, capacity)| capacity * 10 >= max * 9)
+        .map(|&(cpu, _)| cpu)
+        .collect();
+    if big.is_empty() {
+        return 0;
+    }
+    // SAFETY: `set` is a zeroed cpu_set_t, filled only with CPUs below
+    // CPU_SETSIZE, and passed to sched_setaffinity for this thread (pid 0)
+    // with its own size.
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        libc::CPU_ZERO(&mut set);
+        for &cpu in &big {
+            libc::CPU_SET(cpu, &mut set);
+        }
+        if libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0 {
+            big.len()
+        } else {
+            0
+        }
     }
 }
 

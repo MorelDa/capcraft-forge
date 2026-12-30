@@ -144,21 +144,23 @@ fn family_name(family: &concat_speech::tts::Family) -> String {
         .unwrap_or_default()
 }
 
-/// The caption models.
+/// The caption models: TinyASR (Telegram's open recognizer), whose models
+/// ship inside the APK and are copied into `<engine>/tinyasr` on first
+/// launch, so captions work offline and at once.
 #[uniffi::export]
 pub fn caption_models() -> Result<Vec<SpeechModel>, MobileError> {
-    let status = Transcriber::status(&context()?.dirs)?;
-    Ok(status
-        .models
-        .into_iter()
-        .map(|model| SpeechModel {
-            id: model.id,
-            label: model.label,
-            family: "whisper".to_owned(),
-            size_bytes: model.size_bytes,
-            downloaded: model.downloaded,
-        })
-        .collect())
+    let dirs = &context()?.dirs;
+    let tiny = dirs.data.join("tinyasr");
+    let downloaded = ["en-es-it-pt.tzf", "silero_vad.onnx", "tinylid.bin"]
+        .iter()
+        .all(|name| tiny.join(name).is_file());
+    Ok(vec![SpeechModel {
+        id: concat_speech::transcribe::TINYASR_ID.to_owned(),
+        label: "TinyASR (Telegram) · Español, English, Italiano, Português".to_owned(),
+        family: "tinyasr".to_owned(),
+        size_bytes: 36_923_569 + 2_204_103 + 4_443_098,
+        downloaded,
+    }])
 }
 
 /// The voice models.
@@ -217,6 +219,12 @@ pub fn download_speech_model(
     family: String,
     listener: Arc<dyn SpeechListener>,
 ) -> Result<(), MobileError> {
+    if family == "tinyasr" {
+        listener.on_failed(
+            "TinyASR models come inside the app; reinstall it if they are missing.".to_owned(),
+        );
+        return Ok(());
+    }
     let dirs = context()?.dirs.clone();
     std::thread::Builder::new()
         .name("capcraft-download".to_owned())
@@ -390,8 +398,10 @@ impl MobileSession {
                         }
                     }
                 }
-                // the same sound again for the English, after all of it as it is said
-                if bilingual {
+                // the same sound again for the English, after all of it as it is said.
+                // TinyASR recognizes one language and does not translate, so it
+                // only makes the captions as they are said.
+                if bilingual && model_id != concat_speech::transcribe::TINYASR_ID {
                     let again: Vec<_> = windows
                         .iter()
                         .map(|(start, speed, request)| {

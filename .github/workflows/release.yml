@@ -119,31 +119,25 @@ jobs:
             echo "::warning::No release key: this dry run is signed with the debug key"
           fi
 
-      # The tiny whisper model travels inside the APK so automatic captions work offline and at
-      # once, without waiting on a 77 MB download. Pinned to whisper.cpp's own file and checked.
-      - name: Bundle speech model
+      # TinyASR (Telegram's open speech recognizer) travels inside the APK so automatic captions
+      # work offline and at once. The official TelegramMessenger/TinyASR models, pinned by
+      # digest and unpacked from their .gz into the app's assets.
+      - name: Bundle TinyASR models
         run: |
-          MODEL_SHA=be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
-          DEST=src/crates/capcraft-android/android/app/src/main/assets/ggml-tiny.bin
-          mkdir -p "$(dirname "$DEST")"
-          URLS=(
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin"
-            "https://github.com/jub0t/Concat/releases/download/models-v1/ggml-tiny.bin"
-          )
-          ok=""
-          for url in "${URLS[@]}"; do
+          DEST=src/crates/capcraft-android/android/app/src/main/assets/tinyasr
+          mkdir -p "$DEST"
+          fetch() {
+            local gz="$1" sha="$2" out="$3"
+            local url="https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/$gz"
             echo "fetching $url"
-            if curl -fL --retry 4 --retry-delay 5 --retry-all-errors -C - -o "$DEST" "$url" && echo "$MODEL_SHA  $DEST" | sha256sum -c -; then
-              ok=1
-              break
-            fi
-            rm -f "$DEST"
-          done
-          if [ -z "$ok" ]; then
-            echo "::error::could not fetch ggml-tiny.bin"
-            exit 1
-          fi
-          ls -l "$DEST"
+            curl -fL --retry 4 --retry-delay 5 --retry-all-errors -C - -o "$RUNNER_TEMP/$gz" "$url"
+            echo "$sha  $RUNNER_TEMP/$gz" | sha256sum -c -
+            gzip -dc "$RUNNER_TEMP/$gz" > "$DEST/$out"
+            ls -l "$DEST/$out"
+          }
+          fetch en-es-it-pt.tzf.gz 7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20 en-es-it-pt.tzf
+          fetch silero_vad.onnx.gz 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13 silero_vad.onnx
+          fetch tinylid.bin.gz 40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876 tinylid.bin
 
       - name: Build
         env:

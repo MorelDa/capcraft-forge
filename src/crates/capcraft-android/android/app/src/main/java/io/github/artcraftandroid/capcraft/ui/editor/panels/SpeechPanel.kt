@@ -87,7 +87,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             runCatching {
                 if (captions) {
                     // the smallest multilingual model and the English one
-                    captionModels().filter { it.id == "tiny" || it.id == "base.en" || it.id == "base" }
+                    captionModels().filter { it.id == "tinyasr" }
                 } else {
                     // the one that reads words by their meaning first, then the compact Kokoro
                     voiceModels().sortedBy { m ->
@@ -173,6 +173,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 models.forEachIndexed { i, m ->
                     val label = when (m.id) {
+                        "tinyasr" -> "TinyASR (auto)"
                         "tiny" -> "Auto (fast)"
                         "base" -> "Auto"
                         "base.en" -> "English"
